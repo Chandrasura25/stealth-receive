@@ -7,7 +7,7 @@ Zero-backend TypeScript kit for **ERC-5564** (scheme 1, secp256k1 + view tags) a
 
 Stealth hides the link to the receiver. The sender, the amount and the time stay visible on-chain. This is not a mixer and funds are not pooled.
 
-What ERC-8441 scheme 3 protects against a quantum attacker, and what it does not: [docs/PQ-STATUS.md](docs/PQ-STATUS.md).
+What ERC-8441 scheme 3 protects against a quantum attacker, and what it does not: [docs/PQ-STATUS.md](docs/PQ-STATUS.md). What each guarantee rests on, the threat model and the test behind every invariant: [SOUNDNESS.md](SOUNDNESS.md).
 
 ## 10-minute quickstart
 
