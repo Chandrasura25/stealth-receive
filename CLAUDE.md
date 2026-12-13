@@ -30,3 +30,16 @@ CI (`.github/workflows/ci.yml`) runs typecheck, `npm run test:offline` and build
 6. NEVER commit secrets: private keys, keystores, mnemonics, RPC URLs with API keys, `.env` files, tokens. Use throwaway keys generated inside tests only.
 7. NEVER touch mainnet contracts or send transactions to a public network without explicit owner approval.
 8. Keep changes small and focused; do not reformat or refactor unrelated code. Describe what changed and why in the PR.
+
+## Task queue
+
+`TASKS.md` holds a prioritized list of small engineering tasks for the scheduled Claude Code runs (`grokbotrun`).
+
+1. Each run takes the top task in `TASKS.md` whose status is `open`. Skip tasks that are `in progress (PR #n)`, `done` or `blocked`. If an open Draft PR already covers that task, skip it and take the next open task.
+2. One task per run and one task per Draft PR. Work on branch `claude/<task-id>-<slug>` (for example `claude/t1-some-short-slug`), open the Draft PR against `main`.
+3. In the same Draft PR, set that task's status in `TASKS.md` to `in progress (PR #n)`. If the PR number is not known before the first push, open the Draft PR, then push the status update to the same branch.
+4. Run the acceptance checks listed for the task and the checks required above (`npm run typecheck && npm run test:offline && npm run build`). Paste the result summary in the PR description.
+5. Never merge, never push to `main`, never force-push, never deploy or publish.
+6. If the task is blocked, write the blocker under that task in `TASKS.md` in the Draft PR (or in the PR description if no commit is possible) and stop. Do not work around it by touching secrets, keys or deployments.
+7. If no task is `open`, make no change and open no PR.
+8. Tasks never require mainnet keys, deployments, publishing or secrets. If a task seems to, stop and report it as blocked.
