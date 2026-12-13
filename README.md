@@ -284,6 +284,23 @@ Not changed: the scheme 3 byte-level API, which passes the [erc8441-ts conforman
 
 `selectPqVerifier({ flags, precompile })` returns one `PqVerifier` interface for ML-DSA-44 and SLH-DSA-SHA2-128s checks. Today it is `localPqVerifier` (JavaScript, noble). With `flags.eip8288Precompile = true` and a precompile or system verifier address, it asks that address by `eth_call` first and falls back to the local check on no code, a revert, a transport error or any output other than one 0 or 1 word. The flag is off by default, and while it is off the provider is never called. `crossCheck` (on by default) also runs the local check and throws on a disagreement. The fork has not fixed an address or a calldata layout, so the address is a required parameter and `defaultPrecompileCalldata` is a placeholder you replace with `encode`.
 
+## Measured gas (receipt)
+
+`gasUsed` from transaction receipts only, never estimates. Each row names the commit that recorded it; a later optimization adds a new row with its own commit and keeps the old one as the baseline.
+
+| What | Network | gasUsed | Tx or run | Recorded at |
+| --- | --- | ---: | --- | --- |
+| `registerKeys(3, meta)`, 1,250 B scheme 3 meta-address | Ethereum mainnet | 964,761 | [0x7ef94d32...29b2](https://etherscan.io/tx/0x7ef94d32ecfad7f082bd962896627b41fbd5b9407c99ab895e50bb7659bb29b2) | [pq-measure a71d6a5](https://github.com/siriusthemaster/pq-measure/commit/a71d6a5) |
+| `commitKeys(3, meta)` (hash in one slot, bytes in the log) | Sepolia (Glamsterdam rules) | 159,719 | [0x1b9e6f56...2805](https://sepolia.etherscan.io/tx/0x1b9e6f56414ed7b457ff2044eea602ff99994c5b71c6d6938cc0b1c3eaf92805) | [pq-measure a71d6a5](https://github.com/siriusthemaster/pq-measure/commit/a71d6a5) |
+| `commitHash(3, h)` (hash only) | Sepolia (Glamsterdam rules) | 128,581 | [0x47e1df76...78ac5](https://sepolia.etherscan.io/tx/0x47e1df76693dcdec3df29e480ddf6faadfdffa18bbf9d6e1820e72fae6178ac5) | [pq-measure a71d6a5](https://github.com/siriusthemaster/pq-measure/commit/a71d6a5) |
+| `registerKeys(3, meta)`, same 1,250 B | local chain with Sepolia Glamsterdam rules | 4,563,509 | `measure/samples/sample-local-sepolia-rules.json` | [pq-measure f97d4b8](https://github.com/siriusthemaster/pq-measure/commit/f97d4b8) |
+| `announce`, scheme 3, view tag only | anvil fork of mainnet, block 26,557,484 | 69,270 | `measure/samples/sample-fork-mainnet.json` | [pq-measure f97d4b8](https://github.com/siriusthemaster/pq-measure/commit/f97d4b8) |
+| `announce`, scheme 1, view tag only | same fork | 28,313 | same file | [pq-measure f97d4b8](https://github.com/siriusthemaster/pq-measure/commit/f97d4b8) |
+| first payment to a fresh stealth address | local chain with Glamsterdam rules | 204,600 | `measure/samples/sample-local-sepolia-rules.json` | [pq-measure f97d4b8](https://github.com/siriusthemaster/pq-measure/commit/f97d4b8) |
+| self-sponsored EIP-7702 delegation by a fresh address | anvil fork of mainnet / Glamsterdam rules | 36,800 / 58,006 | `measure/samples/sample-delegation.jsonl` | [pq-measure f97d4b8](https://github.com/siriusthemaster/pq-measure/commit/f97d4b8) |
+
+`commitKeys` on Sepolia came in 72 gas above the local run (159,647) because the calldata byte pattern differed; `commitHash` matched to the gas.
+
 ## Registry commitment: register in about 159k gas, not 4.56M (new in 0.2.0)
 
 Under Glamsterdam (EIP-8037) a first-time `registerKeys(3, meta)` of the 1250-byte meta-address costs 4,563,569 gas, almost all of it 41 new storage slots. ERC-8441 section 4 lets a recipient store `keccak256(meta)` in one slot instead:
