@@ -146,6 +146,10 @@ if (!r.done) { /* r.stoppedBy is "maxPages", "rateLimit" or "aborted": call agai
 - Scan status, so a slow scan is never silent: `onProgress({ from, to, head, checked, found })` after every page ("checked up to block `to` of `head`"), and `onRateLimit({ method, attempt, waitMs, willRetry, message, lastBlock, head })` before every backoff pause ("RPC is rate limiting, retrying in 4 s"). `willRetry: false` means the call is about to return `stoppedBy: "rateLimit"`; store `result.state` and resume later. Show an empty balance as "not checked yet" until `done` is true.
 - `link` may be the pay link string, a `parsePayLink` result, or a chain (`"base"`, `8453`). If `keys.metaAddress` is set and the link names another meta-address, the call throws. `isRateLimitError` is exported too.
 
+### Pay links: scan on more than one RPC provider
+
+One public RPC is the first thing to throttle a scan. `examples/multi-rpc.ts` shows a `multiRpc([urlA, urlB, ...])` that fails over on rate limits, 5xx and network errors, takes the lowest head so no payment is skipped when providers lag, and leaves range refusals to `scanPayLink`. Walkthrough and the reasons in [INTEGRATION.md](INTEGRATION.md#scan-on-more-than-one-rpc-provider).
+
 ## EIP-7702 address poisoning check (new in 0.3.0)
 
 Look-alike accounts that delegate (EIP-7702) to a poisoning contract get planted in transfer histories. Before you show a recipient taken from history, read its code and warn:

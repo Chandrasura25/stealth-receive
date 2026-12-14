@@ -56,6 +56,36 @@ const hash = await wallet.sendWithKey(sweep.privateKey, sweep.tx); // then drop 
 3. The private key in `PreparedSweep` is for one transaction. Import it into the signer for that transaction only.
 4. Call `lock()` when the wallet locks.
 
+## Scan on more than one RPC provider
+
+The scan is the part of a stealth integration that touches an RPC the most: one `eth_getLogs` page after another, from the user's last cursor to the head. One public or free-tier endpoint is the first thing to throttle it, so run it on two or more providers (a managed provider such as Chainstack, Alchemy, Infura or QuickNode, your own node, a public endpoint as the last resort).
+
+`examples/multi-rpc.ts` is a short `multiRpc([urlA, urlB, ...])` that returns one `Rpc` for `scanPayLink` or the wallet kit `provider`:
+
+```ts
+import { scanPayLink } from "@ephmoney/stealth-receive";
+import { multiRpc } from "./multi-rpc.js"; // copy examples/multi-rpc.ts into your app
+
+const rpc = multiRpc([
+  process.env.RPC_URL_A!, // first provider
+  process.env.RPC_URL_B!, // a second, different provider
+  "https://ethereum-rpc.publicnode.com", // public endpoint as the last resort
+]);
+
+let cursor = load();                              // null the first time
+const r = await scanPayLink(link, keys, rpc, { cursor });
+save(r.state);                                    // same cursor as with one RPC
+```
+
+What it does, and why:
+
+- **Rate limit, HTTP 5xx or a network error: next provider.** The provider that failed rests for 30 seconds (`restMs`). When all of them rate limit, the error still reads as a rate limit, so `scanPayLink` backs off and returns `stoppedBy: "rateLimit"` with its cursor, as with one RPC.
+- **`eth_blockNumber` returns the lowest head of the providers that answer.** Providers lag each other by a block or two. If the cursor moved to the highest head, the next page would ask a lagging provider for blocks it has not indexed, and a payment in those blocks would be skipped. The test in `test/multi-rpc.test.ts` covers exactly this.
+- **A range or result-size refusal is not retried elsewhere.** It is rethrown so `scanPayLink` halves the page itself and remembers the size.
+- **Any other error is rethrown at once.** Bad params or a revert do not change with the provider.
+
+Keep each provider's key in an environment variable or your secret store, never in the repo. Providers differ in their free-tier request limits and `eth_getLogs` range caps, so check the plan you use. The code is an example, not part of the published package.
+
 ## Hybrid by default: what changes for your integration
 
 1. New users: send every tx in `registerTxs` (scheme 1 first, scheme 3 second). Show the scheme 3 meta-address as the address to share, keep scheme 1 for payers that do not know it yet.

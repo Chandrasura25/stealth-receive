@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Docs
+
+* Multi-RPC scan example: `examples/multi-rpc.ts` (`multiRpc`, failover on rate limits, 5xx and network errors, lowest head across providers) with `test/multi-rpc.test.ts`, and a section in INTEGRATION.md and README. An example only, not exported from the package.
+
 ## 0.5.1 (2026-12-11)
 
 Added
