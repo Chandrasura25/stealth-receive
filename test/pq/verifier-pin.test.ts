@@ -19,11 +19,15 @@ const CODE_B = '0x6080604052600060005260206000f3';
 const word = (v: number): string => '0x' + v.toString(16).padStart(64, '0');
 const on = { flags: { eip8288Precompile: true } };
 
+const HEAD = '0x' + 'ab'.repeat(32);
+
 function chain(initialCode: string) {
-  const state = { code: initialCode, calls: [] as string[] };
+  const state = { code: initialCode, calls: [] as string[], blocks: [] as unknown[], head: HEAD as string | null };
   const provider = {
     async request({ method, params = [] }: { method: string; params?: unknown[] }): Promise<unknown> {
+      if (method === 'eth_getBlockByNumber') return state.head === null ? null : { hash: state.head, number: '0x10' };
       state.calls.push(method);
+      state.blocks.push(params[1]);
       if (method === 'eth_getCode') return state.code;
       return word((params[0] as { data: string }).data === defaultPrecompileCalldata(good) ? 1 : 0);
     },
@@ -64,6 +68,22 @@ describe('PQ verifier codehash pin', () => {
     expect((await v.verify(good)).path).toBe('precompile');
     state.code = '0x';
     expect((await v.verify(good)).fallbackReason).toBe('no-code');
+  });
+
+  it('pin check and call are bound to one block hash (no TOCTOU on latest)', async () => {
+    const { provider, state } = chain(CODE_A);
+    const v = precompilePqVerifier({ provider, address: SYSTEM, schemes: ['ML-DSA-44'], pinnedCodeHashes: [verifierCodeHash(CODE_A)] }, on);
+    expect((await v.verify(good)).path).toBe('precompile');
+    expect(state.calls).toEqual(['eth_getCode', 'eth_call']);
+    expect(state.blocks).toEqual([{ blockHash: HEAD }, { blockHash: HEAD }]);
+  });
+
+  it('no block hash from the node: falls back instead of checking against a moving tag', async () => {
+    const { provider, state } = chain(CODE_A);
+    state.head = null;
+    const v = precompilePqVerifier({ provider, address: SYSTEM, schemes: ['ML-DSA-44'], pinnedCodeHashes: [verifierCodeHash(CODE_A)] }, on);
+    expect(await v.verify(good)).toEqual({ valid: true, path: 'local', fallbackReason: 'call-failed' });
+    expect(state.calls).toEqual([]);
   });
 
   it('a precompile below 0x100 is not read or pinned (cross-check covers it)', async () => {

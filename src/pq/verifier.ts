@@ -165,10 +165,21 @@ export function precompilePqVerifier(
       try {
         // Below 0x100 is a precompile: no code to read or pin. Above it, the code is read on every check so a
         // replacement in place is seen, and a code-bearing verifier must match a pinned code hash.
+        // With pins and a moving tag ('latest'), the code read and the call are bound to one block hash
+        // (EIP-1898), so the call cannot run code other than the code that was checked.
+        let at: unknown = block;
+
         if (BigInt(config.address) < 0x100n) {
           hasCode = true;
         } else {
-          const code = await config.provider.request({ method: 'eth_getCode', params: [config.address, block] });
+          if (pins && block === 'latest') {
+            const head = (await config.provider.request({ method: 'eth_getBlockByNumber', params: ['latest', false] })) as { hash?: unknown } | null;
+
+            if (!head || typeof head.hash !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(head.hash)) return viaFallback(input, 'call-failed');
+            at = { blockHash: head.hash };
+          }
+
+          const code = await config.provider.request({ method: 'eth_getCode', params: [config.address, at] });
 
           hasCode = typeof code === 'string' && code !== '0x';
           if (hasCode && !pins?.has(verifierCodeHash(code as string).toLowerCase())) return viaFallback(input, 'unpinned-codehash');
@@ -176,7 +187,7 @@ export function precompilePqVerifier(
 
         if (!hasCode) return viaFallback(input, 'no-code');
 
-        raw = await config.provider.request({ method: 'eth_call', params: [{ to: config.address, data: encode(input) }, block] });
+        raw = await config.provider.request({ method: 'eth_call', params: [{ to: config.address, data: encode(input) }, at] });
       } catch {
         return viaFallback(input, 'call-failed');
       }
