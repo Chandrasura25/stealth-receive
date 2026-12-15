@@ -105,3 +105,26 @@ test("shuffle is deterministic with an injected random source", async () => {
   assert.deepEqual((await mk()).queried, (await mk()).queried);
   assert.notEqual((await mk()).queried[0], OWN);
 });
+
+test("default shuffle uses crypto.getRandomValues, not Math.random", async () => {
+  const c: Eip1193Request = { async request() { return "0x0"; } };
+  const origMath = Math.random;
+  const g = globalThis.crypto;
+  const origGet = g.getRandomValues.bind(g);
+  let cryptoCalls = 0;
+  Math.random = () => { throw new Error("Math.random must not be used"); };
+  Object.defineProperty(g, "getRandomValues", { configurable: true, value: (a: any) => { cryptoCalls++; return origGet(a); } });
+  try {
+    const r = await readBalancesWithDecoys({ client: c, addresses: [OWN], candidates: ["0x" + "01".repeat(20), "0x" + "02".repeat(20)], decoysPerAddress: 2 });
+    assert.equal(r.queried.length, 3);
+    assert.ok(cryptoCalls > 0);
+  } finally {
+    Math.random = origMath;
+    Object.defineProperty(g, "getRandomValues", { configurable: true, value: origGet });
+  }
+});
+
+test("secureRandom returns floats in [0, 1)", async () => {
+  const { secureRandom } = await import("../src/verifiedread.ts");
+  for (let i = 0; i < 1000; i++) { const x = secureRandom(); assert.ok(x >= 0 && x < 1); }
+});
