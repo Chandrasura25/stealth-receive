@@ -109,3 +109,60 @@ describe('PQ verifier abstraction (EIP-8288 / leanPCS ready)', () => {
     expect((data.length - 1) % 32).toBe(0);
   });
 });
+
+describe('scheme names are untrusted: no prototype lookup (0.5.1 returned valid for them)', () => {
+  const names = ['__proto__', 'constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'toLocaleString', 'propertyIsEnumerable'];
+
+  it.each(names)('local verifier rejects scheme %s and does not support it', async (name) => {
+    const input = { ...good, scheme: name as unknown as PqVerifyInput['scheme'] };
+    const result = await localPqVerifier.verify(input);
+
+    expect(result).toEqual({ valid: false, path: 'local' });
+    expect(result.valid).toBe(false);
+    expect(localPqVerifier.supports(name as unknown as PqVerifyInput['scheme'])).toBe(false);
+  });
+
+  it('real schemes still verify, and non string schemes are rejected', async () => {
+    expect((await localPqVerifier.verify(good)).valid).toBe(true);
+    expect(localPqVerifier.supports('ML-DSA-44')).toBe(true);
+    expect(localPqVerifier.supports('SLH-DSA-SHA2-128s')).toBe(true);
+
+    for (const odd of [undefined, null, 1, {}, ['ML-DSA-44']]) {
+      expect((await localPqVerifier.verify({ ...good, scheme: odd as never })).valid).toBe(false);
+    }
+  });
+
+  it.each(names)('precompile verifier (flag on) falls back and answers false for scheme %s', async (name) => {
+    const p = provider(() => word(1));
+    const v = precompilePqVerifier({ provider: p, address: ADDR, schemes: ['ML-DSA-44'] }, { flags: { eip8288Precompile: true } });
+    const result = await v.verify({ ...good, scheme: name as unknown as PqVerifyInput['scheme'] });
+
+    expect(result).toEqual({ valid: false, path: 'local', fallbackReason: 'unsupported-scheme' });
+    expect(p.calls).toEqual([]);
+    expect(v.supports(name as unknown as PqVerifyInput['scheme'])).toBe(false);
+  });
+
+  it.each(names)('a config that lists %s cannot build calldata or turn a lookup into valid', async (name) => {
+    const bogus = { ...good, scheme: name as unknown as PqVerifyInput['scheme'] };
+
+    expect(() => defaultPrecompileCalldata(bogus)).toThrow(/unknown PQ signature scheme/);
+
+    const v = precompilePqVerifier(
+      { provider: provider(() => word(1)), address: ADDR, schemes: [name as unknown as PqVerifyInput['scheme']] },
+      { flags: { eip8288Precompile: true } },
+    );
+
+    expect((await v.verify(bogus)).valid).toBe(false);
+  });
+
+  it('only a real true counts: a fallback that answers a truthy non boolean is read as false', async () => {
+    const sloppy = {
+      id: 'sloppy',
+      supports: () => true,
+      verify: async () => ({ valid: 'yes' as unknown as boolean, path: 'local' as const }),
+    };
+    const v = precompilePqVerifier({ provider: provider(() => word(1)), address: ADDR, schemes: ['ML-DSA-44'] }, { fallback: sloppy });
+
+    expect((await v.verify(good)).valid).toBe(false);
+  });
+});

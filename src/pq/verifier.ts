@@ -48,22 +48,33 @@ export interface PqVerifier {
 export type PqVerifierFlags = { eip8288Precompile: boolean };
 export const DEFAULT_PQ_VERIFIER_FLAGS: Readonly<PqVerifierFlags> = Object.freeze({ eip8288Precompile: false });
 
-const LOCAL: Record<PqSignatureScheme, (i: PqVerifyInput) => boolean> = {
-  'ML-DSA-44': (i) => ml_dsa44.verify(i.signature, i.message, i.publicKey),
-  'SLH-DSA-SHA2-128s': (i) => slh_dsa_sha2_128s.verify(i.signature, i.message, i.publicKey),
-};
+// Null prototype and an own-property check: a scheme name is untrusted input, and a plain object would
+// answer 'toString', 'constructor', 'valueOf' or '__proto__' from Object.prototype (0.5.1 returned valid for them).
+const LOCAL: Readonly<Record<PqSignatureScheme, (i: PqVerifyInput) => boolean>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<PqSignatureScheme, (i: PqVerifyInput) => boolean>, {
+    'ML-DSA-44': (i: PqVerifyInput) => ml_dsa44.verify(i.signature, i.message, i.publicKey),
+    'SLH-DSA-SHA2-128s': (i: PqVerifyInput) => slh_dsa_sha2_128s.verify(i.signature, i.message, i.publicKey),
+  }),
+);
+
+function ownScheme<T>(table: Readonly<Record<PqSignatureScheme, T>>, scheme: unknown): scheme is PqSignatureScheme {
+  return typeof scheme === 'string' && Object.hasOwn(table, scheme);
+}
 
 /** The current path: verify in JavaScript with noble. Never throws on a bad signature, returns false. */
 export const localPqVerifier: PqVerifier = Object.freeze({
   id: 'local-noble',
-  supports: (scheme: PqSignatureScheme) => scheme in LOCAL,
+  supports: (scheme: PqSignatureScheme) => ownScheme(LOCAL, scheme),
   async verify(input: PqVerifyInput): Promise<PqVerifyResult> {
     let valid = false;
 
-    try {
-      valid = LOCAL[input.scheme](input);
-    } catch {
-      valid = false;
+    // An unknown scheme is never valid. Only a real boolean true counts, whatever a verifier function returns.
+    if (ownScheme(LOCAL, input.scheme)) {
+      try {
+        valid = LOCAL[input.scheme](input) === true;
+      } catch {
+        valid = false;
+      }
     }
 
     return { valid, path: 'local' };
@@ -95,7 +106,9 @@ export function verifierCodeHash(code: string): Hex {
 }
 
 /** Placeholder bytes: 0xD1 is EIP-8051's ML-DSA type; SLH-DSA has no EIP-7932 type yet. Pass `encode` once the fork fixes a layout. */
-const SCHEME_BYTE: Record<PqSignatureScheme, number> = { 'ML-DSA-44': 0xd1, 'SLH-DSA-SHA2-128s': 0x01 };
+const SCHEME_BYTE: Readonly<Record<PqSignatureScheme, number>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<PqSignatureScheme, number>, { 'ML-DSA-44': 0xd1, 'SLH-DSA-SHA2-128s': 0x01 }),
+);
 
 function abiBytes(b: Uint8Array): { tail: Uint8Array } {
   const padded = new Uint8Array(32 + Math.ceil(b.length / 32) * 32);
@@ -118,6 +131,8 @@ export function defaultPrecompileCalldata(input: PqVerifyInput): Hex {
   });
 
   const out = new Uint8Array(1 + offset);
+
+  if (!ownScheme(SCHEME_BYTE, input.scheme)) throw new Error('unknown PQ signature scheme');
 
   out[0] = SCHEME_BYTE[input.scheme];
   out.set(heads, 1);
@@ -148,10 +163,11 @@ export function precompilePqVerifier(
   let hasCode: boolean | undefined;
   const pins = config.pinnedCodeHashes === undefined ? undefined : new Set(config.pinnedCodeHashes.map((h) => h.toLowerCase()));
 
-  const viaFallback = async (input: PqVerifyInput, reason: PqVerifyResult['fallbackReason']): Promise<PqVerifyResult> => ({
-    ...(await fallback.verify(input)),
-    fallbackReason: reason,
-  });
+  const viaFallback = async (input: PqVerifyInput, reason: PqVerifyResult['fallbackReason']): Promise<PqVerifyResult> => {
+    const answer = await fallback.verify(input);
+
+    return { ...answer, valid: answer.valid === true, fallbackReason: reason };
+  };
 
   return Object.freeze({
     id: `precompile:${config.address.toLowerCase()}`,
@@ -203,7 +219,7 @@ export function precompilePqVerifier(
       if (crossCheck) {
         const local = await fallback.verify(input);
 
-        if (local.valid !== valid) {
+        if ((local.valid === true) !== valid) {
           throw new Error(`PQ verifier disagreement: precompile ${config.address} says ${valid}, ${fallback.id} says ${local.valid}`);
         }
       }

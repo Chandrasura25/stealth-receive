@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.2 (not yet published)
+
+Fixed
+
+* Security: the PQ verifier looked the signature scheme up in a plain object, so a scheme name that exists on Object.prototype (`toString`, `constructor`, `valueOf`, `hasOwnProperty` and others) reached an inherited function and `localPqVerifier.verify` returned a truthy `valid` for it. The lookup tables now have a null prototype and are read with `Object.hasOwn`, an unknown scheme is `valid: false`, `supports` is false for it, and a result counts as valid only when it is the boolean `true` (also for a custom fallback verifier). `defaultPrecompileCalldata` throws on an unknown scheme. Reported by a user of 0.5.1.
+* Tests: regression tests for `__proto__`, `constructor`, `toString`, `valueOf`, `hasOwnProperty` and three more inherited names, on the local and the precompile path.
+
 ## 0.5.1 (2026-12-11)
 
 Added
