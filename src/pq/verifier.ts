@@ -85,31 +85,43 @@ export interface PqVerifier {
 export type PqVerifierFlags = { eip8288Precompile: boolean };
 export const DEFAULT_PQ_VERIFIER_FLAGS: Readonly<PqVerifierFlags> = Object.freeze({ eip8288Precompile: false });
 
-const LOCAL: Record<PqSignatureScheme, (i: PqVerifyInput) => boolean> = {
-  'ML-DSA-65': (i) => ml_dsa65.verify(i.signature, i.message, i.publicKey),
-  'SLH-DSA-SHA2-192s': (i) => slh_dsa_sha2_192s.verify(i.signature, i.message, i.publicKey),
-  'ML-DSA-44': (i) => ml_dsa44.verify(i.signature, i.message, i.publicKey),
-  'SLH-DSA-SHA2-128s': (i) => slh_dsa_sha2_128s.verify(i.signature, i.message, i.publicKey),
-};
+// Null prototype and an own-property check: a scheme name is untrusted input, and a plain object would
+// answer 'toString', 'constructor', 'valueOf' or '__proto__' from Object.prototype (0.5.1 returned valid for them).
+const LOCAL: Readonly<Record<PqSignatureScheme, (i: PqVerifyInput) => boolean>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<PqSignatureScheme, (i: PqVerifyInput) => boolean>, {
+    'ML-DSA-65': (i: PqVerifyInput) => ml_dsa65.verify(i.signature, i.message, i.publicKey),
+    'SLH-DSA-SHA2-192s': (i: PqVerifyInput) => slh_dsa_sha2_192s.verify(i.signature, i.message, i.publicKey),
+    'ML-DSA-44': (i: PqVerifyInput) => ml_dsa44.verify(i.signature, i.message, i.publicKey),
+    'SLH-DSA-SHA2-128s': (i: PqVerifyInput) => slh_dsa_sha2_128s.verify(i.signature, i.message, i.publicKey),
+  }),
+);
+
+function ownScheme<T>(table: Readonly<Partial<Record<PqSignatureScheme, T>>>, scheme: unknown): scheme is PqSignatureScheme {
+  return typeof scheme === 'string' && Object.hasOwn(table, scheme);
+}
 
 /**
- * Verify in JavaScript with noble. Never throws on a bad signature, returns false. Without
- * `allowBelow160` it supports only ML-DSA-65 and SLH-DSA-SHA2-192s and throws `PqBelow160Error` for
- * the other two, so a wallet cannot fall back to a weaker set by accident.
+ * Verify in JavaScript with noble. Never throws on a bad signature, returns false. An unknown scheme is
+ * never valid. Without `allowBelow160` it supports only ML-DSA-65 and SLH-DSA-SHA2-192s and throws
+ * `PqBelow160Error` for the other two, so a wallet cannot fall back to a weaker set by accident.
  */
 export function createLocalPqVerifier(options: PqSecurityOptions = {}): PqVerifier {
   const allowBelow160 = options.allowBelow160 === true;
 
   return Object.freeze({
     id: allowBelow160 ? 'local-noble-legacy' : 'local-noble',
-    supports: (scheme: PqSignatureScheme) => accepts(scheme, allowBelow160),
+    supports: (scheme: PqSignatureScheme) => ownScheme(LOCAL, scheme) && accepts(scheme, allowBelow160),
     async verify(input: PqVerifyInput): Promise<PqVerifyResult> {
+      // Unknown scheme names (toString, __proto__, ...) are never valid; only known sets below 160 bits throw.
+      if (!ownScheme(LOCAL, input.scheme)) return { valid: false, path: 'local' };
+
       if (!accepts(input.scheme, allowBelow160)) throw new PqBelow160Error(input.scheme);
 
       let valid = false;
 
       try {
-        valid = LOCAL[input.scheme](input);
+        // Only a real boolean true counts, whatever a verifier function returns.
+        valid = LOCAL[input.scheme](input) === true;
       } catch {
         valid = false;
       }
@@ -153,7 +165,9 @@ export function verifierCodeHash(code: string): Hex {
  * Placeholder bytes: 0xD1 is EIP-8051's ML-DSA type; SLH-DSA has no EIP-7932 type yet. ML-DSA-65 and
  * SLH-DSA-SHA2-192s have no placeholder byte at all, so they need `encode`. Pass `encode` once the fork fixes a layout.
  */
-const SCHEME_BYTE: Partial<Record<PqSignatureScheme, number>> = { 'ML-DSA-44': 0xd1, 'SLH-DSA-SHA2-128s': 0x01 };
+const SCHEME_BYTE: Readonly<Partial<Record<PqSignatureScheme, number>>> = Object.freeze(
+  Object.assign(Object.create(null) as Partial<Record<PqSignatureScheme, number>>, { 'ML-DSA-44': 0xd1, 'SLH-DSA-SHA2-128s': 0x01 }),
+);
 
 function abiBytes(b: Uint8Array): { tail: Uint8Array } {
   const padded = new Uint8Array(32 + Math.ceil(b.length / 32) * 32);
@@ -175,9 +189,9 @@ export function defaultPrecompileCalldata(input: PqVerifyInput): Hex {
     offset += p.tail.length;
   });
 
-  const byte = SCHEME_BYTE[input.scheme];
+  if (!ownScheme(SCHEME_BYTE, input.scheme)) throw new Error(typeof input.scheme === 'string' && Object.hasOwn(PQ_SCHEME_SECURITY, input.scheme) ? `no placeholder scheme byte for ${input.scheme}; pass encode` : 'unknown PQ signature scheme');
 
-  if (byte === undefined) throw new Error(`no placeholder scheme byte for ${input.scheme}; pass encode`);
+  const byte = SCHEME_BYTE[input.scheme]!;
 
   const out = new Uint8Array(1 + offset);
 
@@ -211,19 +225,21 @@ export function precompilePqVerifier(
   let hasCode: boolean | undefined;
   const pins = config.pinnedCodeHashes === undefined ? undefined : new Set(config.pinnedCodeHashes.map((h) => h.toLowerCase()));
 
-  const viaFallback = async (input: PqVerifyInput, reason: PqVerifyResult['fallbackReason']): Promise<PqVerifyResult> => ({
-    ...(await fallback.verify(input)),
-    fallbackReason: reason,
-  });
+  const viaFallback = async (input: PqVerifyInput, reason: PqVerifyResult['fallbackReason']): Promise<PqVerifyResult> => {
+    const answer = await fallback.verify(input);
+
+    return { ...answer, valid: answer.valid === true, fallbackReason: reason };
+  };
 
   return Object.freeze({
     id: `precompile:${config.address.toLowerCase()}`,
     supports: (scheme: PqSignatureScheme) => accepts(scheme, allowBelow160) && (config.schemes.includes(scheme) || fallback.supports(scheme)),
     async verify(input: PqVerifyInput): Promise<PqVerifyResult> {
+      if (!ownScheme(PQ_SCHEME_SECURITY, input.scheme)) return viaFallback(input, 'unsupported-scheme');
       if (!accepts(input.scheme, allowBelow160)) throw new PqBelow160Error(input.scheme);
       if (!flags.eip8288Precompile) return viaFallback(input, 'flag-off');
       if (!config.schemes.includes(input.scheme)) return viaFallback(input, 'unsupported-scheme');
-      if (config.encode === undefined && SCHEME_BYTE[input.scheme] === undefined) return viaFallback(input, 'unsupported-scheme');
+      if (config.encode === undefined && !ownScheme(SCHEME_BYTE, input.scheme)) return viaFallback(input, 'unsupported-scheme');
 
       let raw: unknown;
 
@@ -268,7 +284,7 @@ export function precompilePqVerifier(
       if (crossCheck) {
         const local = await fallback.verify(input);
 
-        if (local.valid !== valid) {
+        if ((local.valid === true) !== valid) {
           throw new Error(`PQ verifier disagreement: precompile ${config.address} says ${valid}, ${fallback.id} says ${local.valid}`);
         }
       }
