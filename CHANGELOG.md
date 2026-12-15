@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Changed (breaking for PQ verifier callers)
+
+* PQ verifier defaults to 160-bit capable parameter sets, following [Magicians 30775](https://ethereum-magicians.org/t/why-160-bits-should-be-ethereums-long-term-security-level/30775). `localPqVerifier`, `selectPqVerifier()` and `precompilePqVerifier()` now accept ML-DSA-65 (FIPS 204 category 3) and SLH-DSA-SHA2-192s (FIPS 205 category 3) and throw `PqBelow160Error` for ML-DSA-44 and SLH-DSA-SHA2-128s. Pass `allowBelow160: true` (or use `legacyLocalPqVerifier`) to keep verifying keys made before the move. A precompile path refuses a below-160 scheme before any RPC call.
+
+Added
+
+* `PqSignatureScheme` gains `'ML-DSA-65'` and `'SLH-DSA-SHA2-192s'`. `createLocalPqVerifier({ allowBelow160 })`, `legacyLocalPqVerifier`, `PQ_SCHEME_SECURITY` (classical bits, NIST category, meets160), `DEFAULT_PQ_SCHEMES`, `PqBelow160Error`, type `PqSecurityOptions`.
+* The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
+* Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.
+
 ## 0.5.1 (2026-12-11)
 
 Added

@@ -17,7 +17,7 @@ const SYSTEM = '0x00000000000000000000000000000000000081a4';
 const CODE_A = '0x6080604052600160005260206000f3';
 const CODE_B = '0x6080604052600060005260206000f3';
 const word = (v: number): string => '0x' + v.toString(16).padStart(64, '0');
-const on = { flags: { eip8288Precompile: true } };
+const on = { flags: { eip8288Precompile: true }, allowBelow160: true };
 
 const HEAD = '0x' + 'ab'.repeat(32);
 
