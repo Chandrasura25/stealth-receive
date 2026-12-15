@@ -63,14 +63,27 @@ export type { PqAccountFacts, PqAccountLabel, PqAccountReport, ReadPqAccountOpti
 export { honestPqLabel, PQ_LABEL_TEXT, receivePqWithLabel } from './receive-flow.js';
 export type { PqReceiveLabel, ReceivePqOptions } from './receive-flow.js';
 export {
+  createLocalPqVerifier,
+  DEFAULT_PQ_SCHEMES,
   DEFAULT_PQ_VERIFIER_FLAGS,
   defaultPrecompileCalldata,
+  legacyLocalPqVerifier,
   localPqVerifier,
+  PQ_SCHEME_SECURITY,
+  PqBelow160Error,
   precompilePqVerifier,
   selectPqVerifier,
   verifierCodeHash,
 } from './verifier.js';
-export type { PqSignatureScheme, PqVerifier, PqVerifierFlags, PqVerifyInput, PqVerifyResult, PrecompileConfig } from './verifier.js';
+export type {
+  PqSecurityOptions,
+  PqSignatureScheme,
+  PqVerifier,
+  PqVerifierFlags,
+  PqVerifyInput,
+  PqVerifyResult,
+  PrecompileConfig,
+} from './verifier.js';
 export * from '../commitments.js';
 export { createStealthWalletKit, memoryStorage } from './wallet-kit.js';
 export type { KitPayment, KitStorage, PreparedSweep, StealthWalletKit, StealthWalletKitOptions, SyncResult } from './wallet-kit.js';

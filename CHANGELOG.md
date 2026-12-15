@@ -1,12 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (not yet published)
 
-Changed
+BREAKING for PQ verifier callers: sets below 160 bits (ML-DSA-44, SLH-DSA-SHA2-128s) now throw `PqBelow160Error` unless the caller passes `allowBelow160: true` (or uses `legacyLocalPqVerifier`). Read the next section before upgrading from 0.5.x.
+
+Changed (breaking)
+
+* PQ verifier defaults to 160-bit capable parameter sets, following [Magicians 30775](https://ethereum-magicians.org/t/why-160-bits-should-be-ethereums-long-term-security-level/30775). `localPqVerifier`, `selectPqVerifier()` and `precompilePqVerifier()` now accept ML-DSA-65 (FIPS 204 category 3) and SLH-DSA-SHA2-192s (FIPS 205 category 3) and throw `PqBelow160Error` for ML-DSA-44 and SLH-DSA-SHA2-128s. Pass `allowBelow160: true` (or use `legacyLocalPqVerifier`) to keep verifying keys made before the move. A precompile path refuses a below-160 scheme before any RPC call.
+
+Added
+
+* `PqSignatureScheme` gains `'ML-DSA-65'` and `'SLH-DSA-SHA2-192s'`. `createLocalPqVerifier({ allowBelow160 })`, `legacyLocalPqVerifier`, `PQ_SCHEME_SECURITY` (classical bits, NIST category, meets160), `DEFAULT_PQ_SCHEMES`, `PqBelow160Error`, type `PqSecurityOptions`.
+* The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
+* Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.
+
+Changed (stealth scanner)
 
 * `readBalancesWithDecoys`: the default decoy shuffle now uses `crypto.getRandomValues` (new export `secureRandom`) instead of `Math.random`, so the position of the real address among decoys cannot be predicted. The `random` option still overrides it for tests.
 
-## 0.5.2 (not yet published)
+## 0.5.2 (not yet published; tag v0.5.2)
 
 Fixed
 
