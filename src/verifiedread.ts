@@ -143,6 +143,13 @@ export type DecoyBalanceResult = {
   decoysRandom: number;
 };
 
+/** Uniform float in [0, 1) from the platform CSPRNG (53 random bits). Used for the decoy shuffle so the order is not predictable. */
+export function secureRandom(): number {
+  const w = new Uint32Array(2);
+  globalThis.crypto.getRandomValues(w);
+  return ((w[0]! >>> 5) * 67108864 + (w[1]! >>> 6)) / 9007199254740992;
+}
+
 function defaultRandomAddress(): string {
   const b = new Uint8Array(20);
   globalThis.crypto.getRandomValues(b);
@@ -150,7 +157,7 @@ function defaultRandomAddress(): string {
 }
 
 export async function readBalancesWithDecoys(o: DecoyBalanceOptions): Promise<DecoyBalanceResult> {
-  const rnd = o.random ?? Math.random;
+  const rnd = o.random ?? secureRandom;
   const mkAddr = o.randomAddress ?? defaultRandomAddress;
   const real = [...new Set(o.addresses.map((a) => a.toLowerCase()))];
   const want = Math.max(0, o.decoysPerAddress ?? 7) * real.length;
