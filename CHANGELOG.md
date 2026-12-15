@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Added (experimental)
+
+* `@ephmoney/stealth-receive/experimental`: proof of concept of anonymous, rate limited credits for ERC-5564 scanning. Blind BLS signatures on BLS12-381 (`@noble/curves`): a client obtains N unlinkable credits per epoch, a scan-only proxy in front of the RPC verifies and burns one per request without learning which account it came from. Not audited, not production. See `docs/ANON-RPC-CREDITS.md`.
+
 ## 0.5.1 (2026-12-11)
 
 Added
