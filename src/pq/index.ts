@@ -68,6 +68,7 @@ export {
   localPqVerifier,
   precompilePqVerifier,
   selectPqVerifier,
+  verifierCodeHash,
 } from './verifier.js';
 export type { PqSignatureScheme, PqVerifier, PqVerifierFlags, PqVerifyInput, PqVerifyResult, PrecompileConfig } from './verifier.js';
 export * from '../commitments.js';
