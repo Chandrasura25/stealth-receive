@@ -13,11 +13,12 @@
  * falls back to the local check. With `crossCheck` (default true while the fork is a draft) both run
  * and a disagreement throws, because one of the two verifiers is wrong.
  */
+import { keccak_256 } from '@noble/hashes/sha3';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { slh_dsa_sha2_128s } from '@noble/post-quantum/slh-dsa.js';
 
 import type { Eip1193Like } from '../poisoning.js';
-import { toHex, type Hex } from './bytes.js';
+import { fromHex, toHex, type Hex } from './bytes.js';
 
 /** Scheme identifiers as Post-Quantum Account Facts spells them (rule 4 of ERCs PR 2327). */
 export type PqSignatureScheme = 'ML-DSA-44' | 'SLH-DSA-SHA2-128s';
@@ -34,7 +35,7 @@ export type PqVerifyResult = {
   /** Which path answered: `local` (JavaScript, today) or `precompile` (after the fork). */
   path: 'local' | 'precompile';
   /** Why the precompile was not used, when it was not. */
-  fallbackReason?: 'flag-off' | 'no-code' | 'call-failed' | 'bad-output' | 'unsupported-scheme';
+  fallbackReason?: 'flag-off' | 'no-code' | 'call-failed' | 'bad-output' | 'unsupported-scheme' | 'unpinned-codehash';
 };
 
 export interface PqVerifier {
@@ -78,7 +79,20 @@ export type PrecompileConfig = {
   /** Schemes the precompile verifies. */
   schemes: readonly PqSignatureScheme[];
   block?: string;
+  /**
+   * Reviewed keccak256(runtime code) values (EXTCODEHASH) of a system verifier contract. A verifier with
+   * code is used only when its current code hash is one of these; otherwise every check falls back with
+   * `unpinned-codehash`. The code is read again on every check, so an in-place replacement at the same
+   * address (as happened to EIP-8141's leanSPHINCS set at 0x81a3 on 11 Dec 2026) is caught at the next call.
+   * A precompile (no code) cannot be pinned this way: keep `crossCheck` on for it.
+   */
+  pinnedCodeHashes?: readonly string[];
 };
+
+/** keccak256(code) as EXTCODEHASH reports it, lowercased. */
+export function verifierCodeHash(code: string): Hex {
+  return toHex(keccak_256(fromHex(code as Hex)));
+}
 
 /** Placeholder bytes: 0xD1 is EIP-8051's ML-DSA type; SLH-DSA has no EIP-7932 type yet. Pass `encode` once the fork fixes a layout. */
 const SCHEME_BYTE: Record<PqSignatureScheme, number> = { 'ML-DSA-44': 0xd1, 'SLH-DSA-SHA2-128s': 0x01 };
@@ -132,6 +146,7 @@ export function precompilePqVerifier(
   const encode = config.encode ?? defaultPrecompileCalldata;
   const block = config.block ?? 'latest';
   let hasCode: boolean | undefined;
+  const pins = config.pinnedCodeHashes === undefined ? undefined : new Set(config.pinnedCodeHashes.map((h) => h.toLowerCase()));
 
   const viaFallback = async (input: PqVerifyInput, reason: PqVerifyResult['fallbackReason']): Promise<PqVerifyResult> => ({
     ...(await fallback.verify(input)),
@@ -148,16 +163,31 @@ export function precompilePqVerifier(
       let raw: unknown;
 
       try {
-        if (hasCode === undefined) {
-          const code = await config.provider.request({ method: 'eth_getCode', params: [config.address, block] });
+        // Below 0x100 is a precompile: no code to read or pin. Above it, the code is read on every check so a
+        // replacement in place is seen, and a code-bearing verifier must match a pinned code hash.
+        // With pins and a moving tag ('latest'), the code read and the call are bound to one block hash
+        // (EIP-1898), so the call cannot run code other than the code that was checked.
+        let at: unknown = block;
 
-          // Precompiles have no code; a system contract does. Treat "0x" as absent unless the caller lists the scheme for a precompile address below 0x100.
-          hasCode = (typeof code === 'string' && code !== '0x') || BigInt(config.address) < 0x100n;
+        if (BigInt(config.address) < 0x100n) {
+          hasCode = true;
+        } else {
+          if (pins && block === 'latest') {
+            const head = (await config.provider.request({ method: 'eth_getBlockByNumber', params: ['latest', false] })) as { hash?: unknown } | null;
+
+            if (!head || typeof head.hash !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(head.hash)) return viaFallback(input, 'call-failed');
+            at = { blockHash: head.hash };
+          }
+
+          const code = await config.provider.request({ method: 'eth_getCode', params: [config.address, at] });
+
+          hasCode = typeof code === 'string' && code !== '0x';
+          if (hasCode && !pins?.has(verifierCodeHash(code as string).toLowerCase())) return viaFallback(input, 'unpinned-codehash');
         }
 
         if (!hasCode) return viaFallback(input, 'no-code');
 
-        raw = await config.provider.request({ method: 'eth_call', params: [{ to: config.address, data: encode(input) }, block] });
+        raw = await config.provider.request({ method: 'eth_call', params: [{ to: config.address, data: encode(input) }, at] });
       } catch {
         return viaFallback(input, 'call-failed');
       }
