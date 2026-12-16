@@ -128,3 +128,41 @@ test("secureRandom returns floats in [0, 1)", async () => {
   const { secureRandom } = await import("../src/verifiedread.ts");
   for (let i = 0; i < 1000; i++) { const x = secureRandom(); assert.ok(x >= 0 && x < 1); }
 });
+
+const bal: Eip1193Request = { async request() { return "0x0"; } };
+const addrN = (i: number) => "0x" + i.toString(16).padStart(40, "0");
+const key = (xs: string[]) => [...new Set(xs)].sort().join(",");
+const POOL20 = Array.from({ length: 20 }, (_, i) => addrN(i + 1));
+
+test("negative: two reads of different real addresses with the same candidates send the same set (intersection attack)", async () => {
+  // Reporter model: stable 20 address pool, 7 decoys. Old code always took pool.slice(0, 7),
+  // so the decoys of both reads were identical and the set difference was exactly the real addresses.
+  const a = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[12]!], candidates: POOL20 });
+  const b = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[17]!], candidates: POOL20 });
+  assert.equal(key(a.queried), key(b.queried));
+  assert.equal(a.queried.length, 20);
+});
+
+test("negative: the queried set does not depend on the order of the candidates", async () => {
+  const a = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[3]!], candidates: POOL20 });
+  const b = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[3]!], candidates: [...POOL20].reverse() });
+  assert.equal(key(a.queried), key(b.queried));
+});
+
+test("negative: repeated reads of the same address with no candidates use the same fill addresses", async () => {
+  const a = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7 });
+  const b = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7 });
+  assert.equal(key(a.queried), key(b.queried));
+  assert.equal(a.decoysRandom, 7);
+});
+
+test("a pool larger than the minimum is queried in full, a short pool is padded to the minimum", async () => {
+  const big = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[0]!], candidates: POOL20, decoysPerAddress: 3 });
+  assert.equal(big.decoysFromScan, 19);
+  assert.equal(big.decoysRandom, 0);
+  const small = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[0]!], candidates: POOL20.slice(0, 3), decoysPerAddress: 7 });
+  assert.equal(small.decoysFromScan, 2);
+  assert.equal(small.decoysRandom, 5);
+  assert.equal(new Set(small.queried).size, 8);
+  assert.ok(small.queried.every((x) => /^0x[0-9a-f]{40}$/.test(x)));
+});
