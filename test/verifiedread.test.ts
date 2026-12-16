@@ -93,7 +93,7 @@ test("balance read hides the real address among decoys, scan decoys first", asyn
 
 test("balance errors are reported per real address, decoy errors are ignored", async () => {
   const c: Eip1193Request = { async request({ params }) { const a = (params as string[])[0]!; if (a === OWN) throw new Error("proof failed"); return "0x1"; } };
-  const r = await readBalancesWithDecoys({ client: c, addresses: [OWN], decoysPerAddress: 3 });
+  const r = await readBalancesWithDecoys({ client: c, addresses: [OWN], decoysPerAddress: 3, fillSeed: SEED });
   assert.equal(r.balances[OWN], null);
   assert.match(r.errors[OWN]!, /proof failed/);
   assert.equal(r.queried.length, 4);
@@ -129,6 +129,8 @@ test("secureRandom returns floats in [0, 1)", async () => {
   for (let i = 0; i < 1000; i++) { const x = secureRandom(); assert.ok(x >= 0 && x < 1); }
 });
 
+const SEED = "test-wallet-fill-seed-not-a-real-secret";
+
 const bal: Eip1193Request = { async request() { return "0x0"; } };
 const addrN = (i: number) => "0x" + i.toString(16).padStart(40, "0");
 const key = (xs: string[]) => [...new Set(xs)].sort().join(",");
@@ -150,8 +152,8 @@ test("negative: the queried set does not depend on the order of the candidates",
 });
 
 test("negative: repeated reads of the same address with no candidates use the same fill addresses", async () => {
-  const a = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7 });
-  const b = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7 });
+  const a = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7, fillSeed: SEED });
+  const b = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7, fillSeed: SEED });
   assert.equal(key(a.queried), key(b.queried));
   assert.equal(a.decoysRandom, 7);
 });
@@ -160,9 +162,60 @@ test("a pool larger than the minimum is queried in full, a short pool is padded 
   const big = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[0]!], candidates: POOL20, decoysPerAddress: 3 });
   assert.equal(big.decoysFromScan, 19);
   assert.equal(big.decoysRandom, 0);
-  const small = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[0]!], candidates: POOL20.slice(0, 3), decoysPerAddress: 7 });
+  const small = await readBalancesWithDecoys({ client: bal, addresses: [POOL20[0]!], candidates: POOL20.slice(0, 3), decoysPerAddress: 7, fillSeed: SEED });
   assert.equal(small.decoysFromScan, 2);
   assert.equal(small.decoysRandom, 5);
   assert.equal(new Set(small.queried).size, 8);
   assert.ok(small.queried.every((x) => /^0x[0-9a-f]{40}$/.test(x)));
+});
+
+test("negative: a padded read without fillSeed fails before any request instead of sending publicly computable fill", async () => {
+  let calls = 0;
+  const c: Eip1193Request = { async request() { calls++; return "0x0"; } };
+  await assert.rejects(readBalancesWithDecoys({ client: c, addresses: [OWN], decoysPerAddress: 7 }), /fillSeed/);
+  await assert.rejects(readBalancesWithDecoys({ client: c, addresses: [POOL20[0]!], candidates: POOL20.slice(0, 3), decoysPerAddress: 7, fillSeed: "" }), /fillSeed/);
+  assert.equal(calls, 0);
+  // enough candidates: no fill needed, no seed needed
+  const ok = await readBalancesWithDecoys({ client: c, addresses: [POOL20[0]!], candidates: POOL20, decoysPerAddress: 7 });
+  assert.equal(ok.queried.length, 20);
+});
+
+test("negative: default fill cannot be recomputed from public inputs", async () => {
+  const r = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7, fillSeed: SEED });
+  const fill = r.queried.filter((x) => x !== OWN);
+  assert.equal(fill.length, 7);
+  // what an observing RPC could compute without the seed: plain SHA-256 of the public derivation input
+  const pub: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("stealth-receive/decoy-fill/v1||" + i)));
+    pub.push("0x" + Array.from(h.slice(0, 20), (x) => x.toString(16).padStart(2, "0")).join(""));
+    const h2 = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("stealth-receive/decoy-fill/v2||" + i)));
+    pub.push("0x" + Array.from(h2.slice(0, 20), (x) => x.toString(16).padStart(2, "0")).join(""));
+  }
+  assert.ok(fill.every((x) => !pub.includes(x)));
+  // a different wallet secret gives different fill
+  const other = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7, fillSeed: SEED + "-other" });
+  assert.notEqual(key(other.queried), key(r.queried));
+  // bytes and the same bytes as a string are both accepted
+  const bytes = await readBalancesWithDecoys({ client: bal, addresses: [OWN], decoysPerAddress: 7, fillSeed: new TextEncoder().encode(SEED) });
+  assert.equal(key(bytes.queried), key(r.queried));
+});
+
+test("negative: on a short pool the fill does not depend on which candidate is the real address", async () => {
+  // CodeRabbit: candidates [A,B,C], 7 decoys. Deriving fill from the candidates minus the real
+  // address gave different padding for reading A and reading B.
+  const abc = POOL20.slice(0, 3);
+  const a = await readBalancesWithDecoys({ client: bal, addresses: [abc[0]!], candidates: abc, decoysPerAddress: 7, fillSeed: SEED });
+  const b = await readBalancesWithDecoys({ client: bal, addresses: [abc[1]!], candidates: [...abc].reverse(), decoysPerAddress: 7, fillSeed: SEED });
+  assert.equal(key(a.queried), key(b.queried));
+  assert.equal(a.queried.length, 8);
+});
+
+test("an injected fill generator that repeats an address fails with an error instead of looping", async () => {
+  let calls = 0;
+  const c: Eip1193Request = { async request() { calls++; return "0x0"; } };
+  const B = "0x" + "0b".repeat(20);
+  await assert.rejects(readBalancesWithDecoys({ client: c, addresses: [OWN], decoysPerAddress: 2, randomAddress: () => B }), /cannot fill the decoys/);
+  await assert.rejects(readBalancesWithDecoys({ client: c, addresses: [OWN], decoysPerAddress: 2, randomAddress: () => OWN }), /cannot fill the decoys/);
+  assert.equal(calls, 0);
 });

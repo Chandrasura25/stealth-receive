@@ -14,9 +14,11 @@
  *    from the same scan first, fill after), so the RPC that serves eth_getProof sees a set,
  *    not one address. Decoys reduce the read leak, they do not remove it.
  *    Since 16 Dec 2026 the cover set is stable: every candidate is queried on every call and the
- *    fill addresses are derived from the candidate list, so two reads with the same candidates send
- *    the same set and subtracting two reads reveals nothing (before, the first want candidates were
- *    always picked, so the set difference of two reads was exactly the real addresses).
+ *    fill addresses are derived from the complete candidate list and a secret fillSeed kept by the
+ *    wallet, so two reads with the same candidates send the same set and subtracting two reads
+ *    reveals nothing (before, the first want candidates were always picked, so the set difference of
+ *    two reads was exactly the real addresses). Fill derived from public inputs alone would be
+ *    computable by the RPC, so a read that needs fill without fillSeed fails before any request.
  * 3. Hard failure instead of silent fallback: a chunk that fails is reported in `failures`, and the
  *    range it covers is never counted as complete.
  */
@@ -139,9 +141,17 @@ export type DecoyBalanceOptions = {
   /** Random source, injectable for tests. Must return a value in [0, 1). */
   random?: () => number;
   /**
+   * Secret kept by the wallet across reads (for example 32 random bytes generated once and stored).
+   * Required when there are fewer candidates than the minimum: the fill addresses are derived from
+   * it, the complete candidate list and the fill index, so they are stable across reads and cannot
+   * be computed by the RPC. Never send or log it. A string is used as UTF-8, bytes as they are.
+   */
+  fillSeed?: string | Uint8Array;
+  /**
    * Fill address used when there are fewer candidates than the minimum, injectable for tests.
-   * Default: derived from the candidate list and the fill index, so it is the same on every call.
-   * An injected generator that returns fresh addresses on each call brings back linkability.
+   * Overrides fillSeed. An injected generator that returns fresh addresses on each call brings back
+   * linkability. It must be able to return distinct addresses: after 64 rejected outputs in a row
+   * (duplicates, real or candidate addresses) the read fails with an error.
    */
 
   randomAddress?: () => string;
@@ -163,10 +173,21 @@ export function secureRandom(): number {
   return ((w[0]! >>> 5) * 67108864 + (w[1]! >>> 6)) / 9007199254740992;
 }
 
-/** Fill address derived from the sorted candidate pool and an index (SHA-256, first 20 bytes). Stable across calls. */
-async function derivedFillAddress(pool: string[], index: number): Promise<string> {
-  const input = new TextEncoder().encode("stealth-receive/decoy-fill/v1|" + pool.join(",") + "|" + index);
-  const h = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", input));
+const MAX_FILL_REJECTS = 64;
+
+function seedBytes(seed: string | Uint8Array): Uint8Array {
+  return typeof seed === "string" ? new TextEncoder().encode(seed) : seed;
+}
+
+/**
+ * Fill address from HMAC-SHA-256 keyed with the wallet's secret fillSeed, over the complete sorted
+ * candidate list (real addresses included, so the input does not depend on which one is read) and an
+ * index. First 20 bytes. Stable across calls, not computable without the seed.
+ */
+async function derivedFillAddress(seed: Uint8Array, candidates: string[], index: number): Promise<string> {
+  const key = await globalThis.crypto.subtle.importKey("raw", seed as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const msg = new TextEncoder().encode("stealth-receive/decoy-fill/v2|" + candidates.join(",") + "|" + index);
+  const h = new Uint8Array(await globalThis.crypto.subtle.sign("HMAC", key, msg));
   return "0x" + Array.from(h.slice(0, 20), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
@@ -179,13 +200,25 @@ export async function readBalancesWithDecoys(o: DecoyBalanceOptions): Promise<De
   // isolated the real addresses. Querying the whole pool makes the queried set
   // pool union real addresses, the same whichever real address is read, as long as the real
   // addresses are in the pool or are read together every time.
-  const pool = [...new Set((o.candidates ?? []).map((a) => a.toLowerCase()))].filter((a) => !real.includes(a)).sort();
+  const allCandidates = [...new Set((o.candidates ?? []).map((a) => a.toLowerCase()))].sort();
+  const pool = allCandidates.filter((a) => !real.includes(a));
   const decoys = [...pool];
   const decoysFromScan = decoys.length;
+  const seed = o.fillSeed === undefined ? undefined : seedBytes(o.fillSeed);
+  if (decoys.length < want && !o.randomAddress && (!seed || seed.length === 0)) {
+    throw new Error("readBalancesWithDecoys: fewer candidates than the minimum decoy count, so fill addresses are needed; pass fillSeed (a secret the wallet keeps across reads) or more candidates. No request was sent.");
+  }
   const taken = new Set([...real, ...decoys]);
+  let rejects = 0;
   for (let i = 0; decoys.length < want; i++) {
-    const a = (o.randomAddress ? o.randomAddress() : await derivedFillAddress(pool, i)).toLowerCase();
-    if (taken.has(a)) continue;
+    const a = (o.randomAddress ? o.randomAddress() : await derivedFillAddress(seed!, allCandidates, i)).toLowerCase();
+    if (taken.has(a)) {
+      if (++rejects > MAX_FILL_REJECTS) {
+        throw new Error("readBalancesWithDecoys: the fill address generator returned " + MAX_FILL_REJECTS + " duplicate, real or candidate addresses in a row and cannot fill the decoys. No request was sent.");
+      }
+      continue;
+    }
+    rejects = 0;
     taken.add(a);
     decoys.push(a);
   }
