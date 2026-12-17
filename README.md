@@ -358,4 +358,32 @@ npm run build
 ```
 
 
+## Try to break it
+
+Try to find a way to break this package: make a scanner accept or miss a payment it should not, derive a stealth address or key that the other side does not agree on, accept a malformed or off-curve key, leak a link between a stealth address and its owner, or make a pay link or poisoning check give a wrong answer.
+
+- Report: send what you find privately to devs@ephemeral.money as a security report. Do not open a public issue for it. Include the package version or commit, steps to reproduce (a failing test is ideal), and what an attacker gains. See [SECURITY.md](SECURITY.md).
+- Credit: a valid security report gets public credit in this repository, unless the reporter prefers to stay anonymous. Security reports are handled for credit only. There is no reward or payment for them.
+
+Scope:
+
+- The published package code in src/, including the ERC-5564 scheme 1 helpers, the ERC-8441 scheme 3 code under src/pq/, pay links, scanning and the EIP-7702 address poisoning check.
+- The test vectors and conformance fixtures, where a wrong vector could hide a real mismatch.
+
+Out of scope:
+
+- Attacks on Ethereum mainnet or any other live network, or on any real user or third party.
+- Third-party code this repository does not control: RPC providers, wallets, dependencies, and the ERC-5564 and ERC-6538 contracts.
+- Limits already written down in [SOUNDNESS.md](SOUNDNESS.md) or [docs/PQ-STATUS.md](docs/PQ-STATUS.md), unless you show a larger impact than the text admits.
+- The fact that the sender, the amount and the time of a stealth payment stay visible on chain. That is how stealth addresses work.
+- Reports from automated scanners with no working proof, and style issues.
+- Social engineering, phishing, or attacks on the accounts or infrastructure of maintainers.
+
+Rules (safe harbor style):
+
+- Test locally, on Sepolia, or on a local fork. Never send attack transactions to mainnet, and never move, freeze or put at risk funds that are not yours.
+- Do not degrade public RPC endpoints or other shared infrastructure.
+- Give us reasonable time to fix a valid report before you publish it.
+- Act in good faith and only as far as you need to show the problem.
+
 Published versions and the sha256 of each npm tarball: [RELEASES.md](RELEASES.md).
