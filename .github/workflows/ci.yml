@@ -30,5 +30,11 @@ jobs:
       # README examples against dist/ (scripts/readme-examples.ts). The script uses a mock wallet
       # and a mock provider; it runs in a network namespace with only loopback, so an example
       # that reaches the network fails here instead of passing by luck.
+      - name: scratch probe, network denied in the namespace
+        continue-on-error: true
+        run: |
+          curl -sS -m 10 -o /dev/null -w 'outside: %{http_code}\n' https://example.com/
+          sudo unshare --net -- sudo -u "$(id -un)" --preserve-env=PATH,HOME,CI curl -sS -m 10 -o /dev/null https://example.com/ && echo inside: CONNECTED || echo "inside: blocked (exit $?)"
+          sudo unshare --net -- sudo -u "$(id -un)" --preserve-env=PATH,HOME,CI node -e 'require("net").connect(443,"1.1.1.1").on("connect",()=>{console.log("inside raw: CONNECTED");process.exit(0)}).on("error",e=>{console.log("inside raw: blocked",e.code);process.exit(0)})'
       - name: README examples (offline)
         run: sudo unshare --net -- sudo -u "$(id -un)" --preserve-env=PATH,HOME,CI npm run check:readme

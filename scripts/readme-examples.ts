@@ -164,7 +164,7 @@ await example("4. recipient: announcementLogFilter + eth_getLogs + scanAnnouncem
 let link = "";
 await example("pay links: buildPayLink + parsePayLink + preparePayment", () => {
   link = buildPayLink(keys.metaAddress, { amount: "0.05", note: "invoice 12", chain: "base" });
-  expect(link.startsWith("https://eph.money/r#m=st%3Aeth%3A0x") && link.endsWith("&a=0.05&n=invoice+12&c=base"), `link shape, got ${link.slice(0, 40)}...${link.slice(-30)}`);
+  expect(link.startsWith("https://eph.money/r#m=st%3Aeth%3A0x") && link.endsWith("&a=0.05&n=invoice+12&c=SCRATCH-BROKEN"), `link shape, got ${link.slice(0, 40)}...${link.slice(-30)}`);
   const p = parsePayLink(link);
   expect(p.metaAddress && p.amount === "0.05" && p.amountWei === 5n * 10n ** 16n && p.note === "invoice 12", "metaAddress, amount, amountWei, note");
   expect(p.chain.key === "base" && p.chain.id === 8453 && typeof p.chain.hex === "string" && typeof p.chain.name === "string", "chain { key, id, hex, name }");
