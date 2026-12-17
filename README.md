@@ -357,3 +357,5 @@ npm test            # includes a read-only roundtrip against Sepolia, SKIP_LIVE=
 npm run build
 ```
 
+
+Published versions and the sha256 of each npm tarball: [RELEASES.md](RELEASES.md).
