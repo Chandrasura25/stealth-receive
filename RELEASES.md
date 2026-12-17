@@ -23,10 +23,31 @@ To check a version yourself:
 
 ```
 npm pack @ephmoney/stealth-receive@0.5.2
-sha256sum ephmoney-stealth-receive-0.5.2.tgz
+sha256sum ephmoney-stealth-receive-0.5.2.tgz   # on macOS: shasum -a 256 ephmoney-stealth-receive-0.5.2.tgz
 ```
 
 The result must equal the row above. Note that `npm pack` of a local checkout rebuilds the tarball, and a rebuilt tarball can differ byte for byte from the published one even when the contents are the same. Compare the published file, as above. For a build from an exact commit, see [docs/REPRODUCIBLE-RELEASE.md](docs/REPRODUCIBLE-RELEASE.md).
+
+## 0.5.2: registry integrity and source commit
+
+| | |
+| --- | --- |
+| npm integrity (sha512) | `sha512-mdQ/ERcSlqDexJ/Q2Uff4kn+Syp8RxpkTvcphNrvAu9miz9w+7yVxov3Ix/0A6HaqsB17PsyKXPd6ZmD3bMgvA==` |
+| npm shasum (sha1) | `cb201cc929f725a24c7ac620ea53efef92dcb43a` |
+| Source commit | `f8788b641d5ad53061e788475ddbbcf2e94e2e6b` (npm `gitHead`, the commit of tag v0.5.2, on `main`) |
+
+Checked on 17 Dec 2026:
+
+1. `npm pack @ephmoney/stealth-receive@0.5.2`, then `openssl dgst -sha512 -binary <tgz> | base64` and `shasum -a 1 <tgz>`. Both equal `dist.integrity` and `dist.shasum` from `npm view @ephmoney/stealth-receive@0.5.2`.
+2. Rebuild from source: `git archive f8788b6`, `npm ci`, `npm run build` (Node 22). All 160 files under `dist/` in the published tarball are byte-identical to the rebuilt `dist/`. `package.json`, `README.md`, `CHANGELOG.md`, `INTEGRATION.md` and `LICENSE` in the tarball are byte-identical to the files at that commit.
+
+What this does not show:
+
+- The match from source is file by file after extraction, not of the tarball bytes (see the note on `npm pack` above).
+- `gitHead` is written by the publishing machine. The rebuild shows that this commit produces the same files, not who published them.
+- It is an integrity record only. It says nothing about whether the code at that commit is correct or safe.
+
+Older versions were not rebuilt from source.
 
 ## IPFS
 
