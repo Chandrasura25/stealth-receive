@@ -347,6 +347,14 @@ Notes:
 * Logs are not permanent under EIP-4444. A recipient who published the bytes only in a log may have to publish them again; the bytes stay valid while their hash matches.
 * `masterKeyFromSignature` and `KEY_DERIVATION_MESSAGE` are an SDK convention, not part of ERC-8441. The signature is a secret: anyone who has it can derive the keys.
 
+## Try to break it
+
+This package derives keys and finds payments, so a bug can hide funds from their owner or link payments that should stay unlinked. Look for a way to make the scanner miss or invent a payment, to derive a key that someone else can also derive, to link a one-time address back to its recipient, or to make a PQ check pass when it should fail.
+
+Send security reports privately to devs@ephemeral.money, as described in [SECURITY.md](SECURITY.md), and do not open a public issue for them. Include the version or commit you tested and the steps to reproduce.
+
+The only thing offered for a report is public credit: once the fix ships, a confirmed report is credited in CHANGELOG.md under the name or handle you choose, or left unnamed if you prefer.
+
 ## Develop locally
 
 ```bash
