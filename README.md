@@ -97,7 +97,7 @@ if (p.metaAddress && p.amountWei) {
 
 Rules match the live page: chains `eth` (default), `base`, `arb`, `rh` (aliases and chain ids accepted, unknown means Ethereum), amount above 0 and at most 1 ETH with up to 18 decimals, note cut to 80 characters. `buildPayLink` throws on a bad meta-address or amount; `parsePayLink` never throws and returns `metaAddress: null` or `amount: null` for values the page would ignore. The test vectors in `test/fixtures/paylink-live-r.jsonl` come from the live /r bundle.
 
-### Pay links: scan the right chain (unreleased)
+### Pay links: scan the right chain (0.3.0)
 
 A pay link names its chain (`c=base`, `c=arb`, `c=rh`, default Ethereum). `PAY_LINK_SCAN` holds the scan settings the live eph.money/r-scan page uses for each of them, so a wallet can look for the payment where it was sent, with the scan functions above:
 
@@ -124,7 +124,7 @@ const mine = scanAnnouncements(logs, keys);
 
 `payLinkScanStart(chain, latestBlock, days?)` uses the /r-scan rule (`days` back from the head, default per chain, never before the fixed Robinhood start) and also never starts before the Announcer was created. `payLinkScanFilter` is the `announcementLogFilter` format with the scheme 1 topic added, the same object /r-scan sends. `payLinkScanPages` cuts a range into pages of at most `logRange` blocks, 40 per call by default; resume from the last `toBlock + 1`. The table and the start-block vectors in `test/fixtures/paylink-scan-live-r-scan.json` come from the live /r-scan bundle. The Robinhood creation block is left unset: no public archive state or explorer API could confirm it, but no Announcement log exists before block 16,158,847.
 
-### Pay links: scan in one call, resume, back off (unreleased)
+### Pay links: scan in one call, resume, back off (0.3.0)
 
 `scanPayLink(link, keys, rpc?, opts?)` runs the loop above for you, the same way the live /r-scan page does: the link's chain, its `PAY_LINK_SCAN` settings and 40 eth_getLogs pages per run. Without `rpc` it uses the chain's public RPC through `httpRpc`; pass an RPC URL or your own `Rpc` to change that.
 
@@ -209,7 +209,7 @@ const payments = scanPqLogs(logs, { trackingKey, metaAddress, masterKey });
 
 The view tag is checked first, then ML-KEM decapsulation, then the derived address. Anything else is skipped as ERC-8441 section 2.7 says. For several batches build the scanner once with `createPqScanner(keys)` and pass it instead of `keys`.
 
-To keep the secret keys in one handle that you can wipe, use a receiver (unreleased):
+To keep the secret keys in one handle that you can wipe, use a receiver (0.4.0):
 
 ```ts
 import { createPqReceiver, scanPqLogs } from "@ephmoney/stealth-receive/pq";
@@ -280,7 +280,7 @@ Not changed: the scheme 3 byte-level API, which passes the [erc8441-ts conforman
 
 `readPqAccountFacts` and `labelPqAccount` are the same reader as in erc8441-ts. Reads only (`eth_getCode`, `eth_call`), never signs or sends.
 
-## PQ verification after the EIP-8288 / leanPCS fork (unreleased, behind a flag)
+## PQ verification after the EIP-8288 / leanPCS fork (0.4.0, behind a flag; 160-bit defaults unreleased)
 
 `selectPqVerifier({ flags, precompile })` returns one `PqVerifier` interface for ML-DSA and SLH-DSA checks. Today it is `localPqVerifier` (JavaScript, noble). By default it accepts only the parameter sets that reach the 160-bit target of [Magicians 30775](https://ethereum-magicians.org/t/why-160-bits-should-be-ethereums-long-term-security-level/30775): ML-DSA-65 and SLH-DSA-SHA2-192s. ML-DSA-44 and SLH-DSA-SHA2-128s throw `PqBelow160Error` unless you opt in with `allowBelow160: true` (or use `legacyLocalPqVerifier`), for keys made before the move. `PQ_SCHEME_SECURITY` lists the level of each set. With `flags.eip8288Precompile = true` and a precompile or system verifier address, it asks that address by `eth_call` first and falls back to the local check on no code, a revert, a transport error or any output other than one 0 or 1 word. The flag is off by default, and while it is off the provider is never called. `crossCheck` (on by default) also runs the local check and throws on a disagreement. The fork has not fixed an address or a calldata layout, so the address is a required parameter and `defaultPrecompileCalldata` is a placeholder you replace with `encode`.
 
@@ -350,11 +350,13 @@ Notes:
 ## Develop locally
 
 ```bash
-cd /workspace/ephemeral-stealth-sdk
-npm install
+git clone https://github.com/siriusthemaster/stealth-receive
+cd stealth-receive
+npm ci
 npm run typecheck
 npm test            # includes a read-only roundtrip against Sepolia, SKIP_LIVE=1 to skip
 npm run build
+npm run check:readme   # runs the README examples against dist/ with a mock wallet and RPC, offline
 ```
 
 
