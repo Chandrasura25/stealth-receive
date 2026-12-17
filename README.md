@@ -385,3 +385,5 @@ Rules (safe harbor style):
 - Do not degrade public RPC endpoints or other shared infrastructure.
 - Give us reasonable time to fix a valid report before you publish it.
 - Act in good faith and only as far as you need to show the problem.
+
+Published versions and the sha256 of each npm tarball: [RELEASES.md](RELEASES.md).
