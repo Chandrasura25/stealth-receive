@@ -27,3 +27,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:offline
       - run: npm run build
+      # README examples against dist/ (scripts/readme-examples.ts). The script uses a mock wallet
+      # and a mock provider; it runs in a network namespace with only loopback, so an example
+      # that reaches the network fails here instead of passing by luck.
+      - name: README examples (offline)
+        run: sudo unshare --net -- sudo -u "$(id -un)" --preserve-env=PATH,HOME,CI npm run check:readme

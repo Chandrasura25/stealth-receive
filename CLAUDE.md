@@ -18,7 +18,7 @@ npm test               # same, plus the live Sepolia read
 npm run build          # tsc -> dist/
 ```
 
-CI (`.github/workflows/ci.yml`) runs typecheck, `npm run test:offline` and build on every pull request and on pushes to `main`.
+CI (`.github/workflows/ci.yml`) runs typecheck, `npm run test:offline`, build and the README examples (`npm run check:readme`, no network) on every pull request and on pushes to `main`.
 
 ## Hard rules for AI contributors (Claude Code, Codex, review bots, hired devs)
 
