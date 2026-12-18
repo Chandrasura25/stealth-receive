@@ -119,7 +119,8 @@ export function sharedSecretOf(scanner: Scanner, ephemeralPubKey: Uint8Array): U
  * ERC-8441 section 2.5 for one announcement. Returns the match, or `null` for every skip in
  * section 2.7: wrong scheme, wrong lengths, invalid `epk`, empty metadata, view tag mismatch,
  * failed range check, or an announced address that differs from the derived one.
- * It reads only `metadata[0]`; later metadata bytes never cause a skip.
+ * It reads only `metadata[0]`; later metadata bytes never cause a skip. A missing `metadata`
+ * field, possible from plain JavaScript, is a skip like empty metadata (erc8441-ts parity).
  */
 export function scanAnnouncement(scanner: Scanner, announcement: AnnouncementFields): Match | null {
   const announced = addressBytes(announcement.stealthAddress);
@@ -130,13 +131,16 @@ export function scanAnnouncement(scanner: Scanner, announcement: AnnouncementFie
     return null;
   }
 
-  if (announcement.metadata.length === 0) {
+  // A plain-JS caller may pass an object without `metadata`: treat it like empty metadata (a skip).
+  const { metadata } = announcement;
+
+  if (metadata == null || metadata.length === 0) {
     return null;
   }
 
   const sharedSecret = sharedSecretOf(scanner, announcement.ephemeralPubKey);
 
-  if (sharedSecret === null || viewTag(sharedSecret) !== announcement.metadata[0]) {
+  if (sharedSecret === null || viewTag(sharedSecret) !== metadata[0]) {
     return null;
   }
 
