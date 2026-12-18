@@ -27,7 +27,7 @@ Changed (stealth scanner)
 
 Fixed (pq scanner)
 
-* `scanAnnouncement` and `scanAnnouncements` (`/pq`) skip an announcement object with no `metadata` field, like empty metadata. Before, a plain JavaScript caller got a TypeError and one such item stopped the batch. The same change is prepared for erc8441-ts (PR #40).
+* `scanAnnouncement` and `scanAnnouncements` (`/pq`) skip an announcement object with no `metadata` field, like empty metadata (PR #40). Before, a plain JavaScript caller got a TypeError and one such item stopped the batch. The same change is prepared for erc8441-ts.
 
 ## 0.5.2 (not yet published; tag v0.5.2)
 
