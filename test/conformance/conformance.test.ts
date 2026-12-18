@@ -33,7 +33,8 @@ describe.skipIf(!have)('ERC-8441 conformance suite (erc8441-ts), 19 cases', () =
   }
 });
 
-describe.runIf(!have)('ERC-8441 conformance suite (erc8441-ts)', () => {
+// Registered only when the checkout is missing, so a run with it reports no skipped placeholder (A-278).
+if (!have) describe('ERC-8441 conformance suite (erc8441-ts)', () => {
   it(`is skipped: no erc8441-ts checkout at ${where}; set ERC8441_TS_DIR`, () => {
     expect(have).toBe(false);
   });

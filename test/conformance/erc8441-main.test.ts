@@ -77,7 +77,8 @@ describe.skipIf(!have)(`vendored src/pq against erc8441-ts dist (${CASES} cases)
   });
 });
 
-describe.runIf(!have)('vendored src/pq against erc8441-ts dist', () => {
+// Registered only when the checkout is missing, so a run with it reports no skipped placeholder (A-278).
+if (!have) describe('vendored src/pq against erc8441-ts dist', () => {
   it(`is skipped: no built erc8441-ts (dist/index.js) at ${where}; set ERC8441_TS_DIR and run npm run build there`, () => {
     expect(have).toBe(false);
   });
