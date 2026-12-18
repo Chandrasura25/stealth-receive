@@ -10,6 +10,8 @@ Changed (breaking)
 
 Added
 
+* ERC-20 stealth payments (scheme 1). `buildErc20Metadata(viewTag, token, amount)` builds ERC-5564 metadata `view tag | 0xa9059cbb | token | amount`; `prepareTokenPayment({ metaAddress, token, amount })` returns the one-time address, `announceTx` and a token `transferTx`. `parseAnnouncedAsset(metadata)` and the new optional `asset` field on parsed announcements and scan results give `{ kind: "ETH" | "ERC20", token, amount }`; selectors 0xa9059cbb and 0x23b872dd are read as ERC-20. `token` and `amount` keep their old ETH-only meaning, so existing callers see no change. Found while preparing the CCIP Arbitrum Sepolia to Ethereum Sepolia USDC detection check: 0.5.2 detected the payment but returned `token: null, amount: null`.
+* Tests: `test/erc20-metadata.test.ts` (7 tests: metadata and announce calldata against independent Foundry cast vectors, input checks, ETH, transfer and transferFrom parsing, unknown and short metadata, prepareTokenPayment calldata, scan detection with a stranger key as negative control).
 * `PqSignatureScheme` gains `'ML-DSA-65'` and `'SLH-DSA-SHA2-192s'`. `createLocalPqVerifier({ allowBelow160 })`, `legacyLocalPqVerifier`, `PQ_SCHEME_SECURITY` (classical bits, NIST category, meets160), `DEFAULT_PQ_SCHEMES`, `PqBelow160Error`, type `PqSecurityOptions`.
 * The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
 * Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.

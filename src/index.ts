@@ -32,10 +32,13 @@ export {
 } from "./meta.js";
 export { deriveStealthAddress, spendPrivateKeyFrom, type DerivedPayment } from "./derive.js";
 export {
+  ERC20_METADATA_SELECTORS,
   announcementLogFilter,
+  parseAnnouncedAsset,
   parseAnnouncementLog,
   scanAnnouncement,
   scanAnnouncements,
+  type AnnouncedAsset,
   type ParsedAnnouncement,
   type RpcLog,
   type ScannedPayment,
@@ -44,12 +47,15 @@ export {
   SEL_ANNOUNCE,
   SEL_META_OF,
   SEL_REGISTER,
+  buildErc20Metadata,
   buildEthMetadata,
   encodeAnnounce,
   encodeMetaOf,
   encodeRegisterKeys,
   preparePayment,
+  prepareTokenPayment,
   type PreparedPayment,
+  type PreparedTokenPayment,
 } from "./announce.js";
 export {
   COMMITMENTS_SEPOLIA,
