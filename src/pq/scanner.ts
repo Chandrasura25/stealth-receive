@@ -30,7 +30,10 @@ export type AnnouncementFields = {
   stealthAddress: string | Uint8Array;
   /** `epk || ct`, 1121 bytes. */
   ephemeralPubKey: Uint8Array;
-  /** The view tag first, then optional ERC-5564 token metadata. */
+  /**
+   * The view tag first, then optional ERC-5564 token metadata. Bytes, not hex: a hex string read
+   * from a log has to be decoded first (`decodeAnnouncementLog` does), or the scan skips our own payment.
+   */
   metadata: Uint8Array;
 };
 
