@@ -12,6 +12,8 @@ import * as vendored from '../../src/pq/index.js';
  * unchanged. Every comparison is byte for byte, in both directions where a direction exists.
  */
 const dir = resolve(process.env.ERC8441_TS_DIR ?? '../erc8441-ts');
+// Named in the skip message: the default is resolved from the working directory, so the result depends on where the tests run.
+const where = `${dir} (${process.env.ERC8441_TS_DIR ? 'ERC8441_TS_DIR' : 'default ../erc8441-ts from the working directory'})`;
 const dist = resolve(dir, 'dist/index.js');
 const have = existsSync(dist);
 const CASES = 24;
@@ -76,7 +78,7 @@ describe.skipIf(!have)(`vendored src/pq against erc8441-ts dist (${CASES} cases)
 });
 
 describe.runIf(!have)('vendored src/pq against erc8441-ts dist', () => {
-  it('is skipped: no built erc8441-ts checkout (set ERC8441_TS_DIR and run npm run build there)', () => {
+  it(`is skipped: no built erc8441-ts (dist/index.js) at ${where}; set ERC8441_TS_DIR and run npm run build there`, () => {
     expect(have).toBe(false);
   });
 });
