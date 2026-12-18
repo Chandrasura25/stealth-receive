@@ -25,6 +25,10 @@ Changed (stealth scanner)
 
 * `readBalancesWithDecoys`: the default decoy shuffle now uses `crypto.getRandomValues` (new export `secureRandom`) instead of `Math.random`, so the position of the real address among decoys cannot be predicted. The `random` option still overrides it for tests.
 
+Fixed (pq scanner)
+
+* `scanAnnouncement` and `scanAnnouncements` (`/pq`) skip an announcement object with no `metadata` field, like empty metadata. Before, a plain JavaScript caller got a TypeError and one such item stopped the batch. The same change is prepared for erc8441-ts (PR #40).
+
 ## 0.5.2 (not yet published; tag v0.5.2)
 
 Fixed
