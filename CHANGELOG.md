@@ -8,6 +8,8 @@ Changed (breaking)
 
 * PQ verifier defaults to 160-bit capable parameter sets, following [Magicians 30775](https://ethereum-magicians.org/t/why-160-bits-should-be-ethereums-long-term-security-level/30775). `localPqVerifier`, `selectPqVerifier()` and `precompilePqVerifier()` now accept ML-DSA-65 (FIPS 204 category 3) and SLH-DSA-SHA2-192s (FIPS 205 category 3) and throw `PqBelow160Error` for ML-DSA-44 and SLH-DSA-SHA2-128s. Pass `allowBelow160: true` (or use `legacyLocalPqVerifier`) to keep verifying keys made before the move. A precompile path refuses a below-160 scheme before any RPC call.
 
+* `generateStealthAddress` (`/pq`) returns `schemeId` (the suite that made it) and draws `esk` as 32 random bytes, redrawn until `0 < esk < n` (ERC-8441 section 2.4), instead of noble's `randomPrivateKey` (48-byte reduction), as erc8441-ts main does (its PR 18). Results with fixed randomness are unchanged.
+
 Added
 
 * ERC-20 stealth payments (scheme 1). `buildErc20Metadata(viewTag, token, amount)` builds ERC-5564 metadata `view tag | 0xa9059cbb | token | amount`; `prepareTokenPayment({ metaAddress, token, amount })` returns the one-time address, `announceTx` and a token `transferTx`. `parseAnnouncedAsset(metadata)` and the new optional `asset` field on parsed announcements and scan results give `{ kind: "ETH" | "ERC20", token, amount }`; selectors 0xa9059cbb and 0x23b872dd are read as ERC-20. `token` and `amount` keep their old ETH-only meaning, so existing callers see no change. Found while preparing the CCIP Arbitrum Sepolia to Ethereum Sepolia USDC detection check: 0.5.2 detected the payment but returned `token: null, amount: null`.
