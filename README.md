@@ -71,6 +71,7 @@ No ephemeral server is required. Any public RPC that serves `eth_getLogs` is eno
 | `generateStealthKeys`, `parseMetaAddress`, `metaUri` | Recipient, to create or parse an ERC-6538 scheme-1 meta-address |
 | `deriveStealthAddress`, `preparePayment` | Sender, to derive the one-time address and build announce + send txs |
 | `scanAnnouncement`, `scanAnnouncements`, `parseAnnouncementLog` | Recipient, to find and open payments from Announcer logs |
+| `prepareTokenPayment`, `buildErc20Metadata`, `parseAnnouncedAsset` | ERC-20 stealth payments: sender builds the token transfer and announcement; recipient reads `asset` (ETH or ERC-20 token and amount) from a scan result |
 | `ANNOUNCER`, `REGISTRY`, `ANNOUNCEMENT_TOPIC` | Both, talking to the canonical contracts |
 | `buildPayLink`, `parsePayLink`, `payLinkChain` | Recipient makes an eph.money pay link; a wallet or agent reads one and pays it |
 
@@ -354,8 +355,9 @@ Notes:
 ## Develop locally
 
 ```bash
-cd /workspace/ephemeral-stealth-sdk
-npm install
+git clone https://github.com/siriusthemaster/stealth-receive
+cd stealth-receive
+npm ci
 npm run typecheck
 npm test            # includes a read-only roundtrip against Sepolia, SKIP_LIVE=1 to skip
 npm run build

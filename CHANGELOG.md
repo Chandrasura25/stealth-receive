@@ -12,10 +12,16 @@ Changed (breaking)
 
 Added
 
+* ERC-20 stealth payments (scheme 1). `buildErc20Metadata(viewTag, token, amount)` builds ERC-5564 metadata `view tag | 0xa9059cbb | token | amount`; `prepareTokenPayment({ metaAddress, token, amount })` returns the one-time address, `announceTx` and a token `transferTx`. `parseAnnouncedAsset(metadata)` and the new optional `asset` field on parsed announcements and scan results give `{ kind: "ETH" | "ERC20", token, amount }`; selectors 0xa9059cbb and 0x23b872dd are read as ERC-20. `token` and `amount` keep their old ETH-only meaning, so existing callers see no change. Found while preparing the CCIP Arbitrum Sepolia to Ethereum Sepolia USDC detection check: 0.5.2 detected the payment but returned `token: null, amount: null`.
+* Tests: `test/erc20-metadata.test.ts` (7 tests: metadata and announce calldata against independent Foundry cast vectors, input checks, ETH, transfer and transferFrom parsing, unknown and short metadata, prepareTokenPayment calldata, scan detection with a stranger key as negative control).
 * `test/conformance/erc8441-main.test.ts`: byte-for-byte cross-check of `src/pq` against a built erc8441-ts checkout (`ERC8441_TS_DIR`, `npm run build` there) on 24 seeded cases (keygen, send, scan in both directions, one-time key, `deriveKeys`) plus calldata and the new `encodeAnnounce` refusals. Skipped without the checkout, so offline CI is unchanged.
 * `PqSignatureScheme` gains `'ML-DSA-65'` and `'SLH-DSA-SHA2-192s'`. `createLocalPqVerifier({ allowBelow160 })`, `legacyLocalPqVerifier`, `PQ_SCHEME_SECURITY` (classical bits, NIST category, meets160), `DEFAULT_PQ_SCHEMES`, `PqBelow160Error`, type `PqSecurityOptions`.
 * The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
 * Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.
+
+Fixed (pay links)
+
+* `payLinkChain` looked names up with `in` and a plain index, so `constructor` and `__proto__` (from a link's `c=`, in any case) returned `Object` or `Object.prototype` as the chain instead of Ethereum: `parsePayLink().chain.id` was `undefined`, `buildPayLink` wrote `c=undefined`, and `payLinkScanFilter` and `payLinkScanStart` threw a `TypeError`. Both lookups now take own names only. One test (fails on the old code).
 
 Fixed (stealth scanner, security)
 
@@ -23,6 +29,10 @@ Fixed (stealth scanner, security)
 * `readBalancesWithDecoys` follow-up from the CodeRabbit review of PR #17: fill addresses derived from public inputs alone could be recomputed by the RPC, which could then remove them from a single padded read. Fill is now HMAC-SHA-256 keyed with a new optional `fillSeed`, a secret the wallet keeps across reads, over the complete candidate list and the fill index. A read that needs fill and has neither `fillSeed` nor `randomAddress` throws before any request. The derivation input is the complete candidate list including the real addresses, so on a short pool the fill no longer depends on which candidate is read. An injected `randomAddress` that keeps returning duplicate, real or candidate addresses now fails with an error after 64 rejected outputs instead of looping. Behaviour change: callers that relied on default fill must pass `fillSeed` or enough candidates.
 * Tests: three negative tests that fail on the old code (intersection of two reads, candidate order, stable fill) and one test for full pool use and padding.
 
+
+Fixed (pq scanner)
+
+* `scanAnnouncement` and `scanAnnouncements` (`/pq`) skip an announcement object with no `metadata` field, like empty metadata (PR #40). Before, a plain JavaScript caller got a TypeError and one such item stopped the batch. The same change is prepared for erc8441-ts.
 
 Changed (stealth scanner)
 
