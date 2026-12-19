@@ -5,7 +5,7 @@ Publishing is a manual step done by Sirius on the Mac mini. Nothing else publish
 Before packing, find every doc that calls something unpublished, because publishing the new version can make it false:
 
 ```bash
-git grep -niE "not (yet )?published|unpublished|not on npm" -- '*.md'
+git grep -niE "not (yet )?published|unpublished|not on npm" -- '*.md' ':!PUBLISH_ON_MAC.md'
 ```
 
 Each hit must still be true once the version is on npm; fix the ones that are not in the release commit. On `main` on 18 December 2026 it finds:
