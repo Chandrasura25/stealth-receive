@@ -503,7 +503,7 @@ describe('wallet kit is hybrid by default', () => {
     expect(logCall.topics[1]).toEqual([word('3'), word('1')]);
 
     for (const p of sync.newPayments) {
-      const sweep = await kit.prepareSweep(p);
+      const sweep = await kit.prepareSweep(p, { to: '0x2222222222222222222222222222222222222222' });
 
       expect(sweep.schemeId).toBe(p.schemeId);
       expect(sweep.label.discovery).toBe(p.schemeId === 3 ? 'post-quantum-hybrid' : 'classical');
@@ -538,7 +538,7 @@ describe('wallet kit is hybrid by default', () => {
 
     c.logs.push(p3.log);
     await storage.set(
-      `eph-stealth-kit:v1:${ACCOUNT}:payments`,
+      `eph-stealth-kit:v1:${ACCOUNT}:cunknown:s1,3:adefault:payments`,
       JSON.stringify([{ stealthAddress: p3.address, amountWei: '9', blockNumber: 10_051, transactionHash: null, logIndex: 1 }]),
     );
     expect((await kit.payments())[0]).toMatchObject({ schemeId: 3 });

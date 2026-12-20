@@ -146,6 +146,9 @@ export function payLinkScanRecipient(keys: Pick<StealthKeys, "PSpend">): string 
 type Keys = Pick<StealthKeys, "pView" | "pSpend" | "PSpend"> & { metaAddress?: string };
 
 function toBlock(v: string | number | bigint, what: string): number {
+  if (v === null || v === undefined || typeof v === "boolean" || (typeof v === "string" && v.trim() === "")) {
+    throw new Error(`${what} must be a block number >= 0`);
+  }
   let n: number;
   try {
     n = typeof v === "string" ? Number(BigInt(v)) : Number(v);
@@ -261,7 +264,11 @@ export async function scanPayLink(
       if (!state) throw new PayLinkScanError(`rate limited before the scan started: ${rateLimitMsg}`, null);
       return { ...finish(Number.MAX_SAFE_INTEGER, 0, 0, "rateLimit"), head: state.lastBlock ?? state.from };
     }
-    head = toBlock(h.v as string, "eth_blockNumber");
+    try {
+      head = toBlock(h.v as string, "eth_blockNumber");
+    } catch (e) {
+      throw new PayLinkScanError(`RPC eth_blockNumber returned invalid value: ${(e as Error)?.message ?? e}`, state, e);
+    }
   }
   knownHead = head;
 
@@ -292,7 +299,10 @@ export async function scanPayLink(
       continue;
     }
     if (!res.ok) return finish(head, checked, pages, opts.signal?.aborted ? "aborted" : "rateLimit");
-    const logs = (Array.isArray(res.v) ? res.v : []) as RpcLog[];
+    if (!Array.isArray(res.v)) {
+      throw new PayLinkScanError("RPC eth_getLogs returned no list", state);
+    }
+    const logs = res.v as RpcLog[];
     checked += logs.length;
     for (const hit of scanAnnouncements(logs, keys)) {
       if (state.found.some((f) => f.stealthAddress.toLowerCase() === hit.stealthAddress.toLowerCase())) continue;
