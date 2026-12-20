@@ -10,6 +10,8 @@ Changed (breaking)
 
 * `scanAnnouncement`, `scanAnnouncements` and `scanLog` (`/pq`) skip an announcement whose `schemeId` is not a uint256, as erc8441-ts main does: a fraction, NaN or Infinity (before: `BigInt()` threw a `RangeError` and stopped the whole batch), and a string such as `"0x3"` or `"3"` (before: scanned as 3; the type is `number | bigint`). Logs decoded from the chain always carry a bigint and are unaffected. New export `normalizeSchemeId`. Test: `test/pq/schemeid-normalize.test.ts`.
 
+* `deriveStealthKey` (`/pq`) returns `null` when `spending_sk + H(ss)` is 0 mod n, as erc8441-ts main does (its PR 18), instead of 32 zero bytes; `stealthKeyFor` then throws `no-valid-offset`. The address path already returned `null` at the point at infinity. Reaching this needs `H(ss)` to cancel the spending key, which an honest sender cannot arrange.
+
 Added
 
 * ERC-20 stealth payments (scheme 1). `buildErc20Metadata(viewTag, token, amount)` builds ERC-5564 metadata `view tag | 0xa9059cbb | token | amount`; `prepareTokenPayment({ metaAddress, token, amount })` returns the one-time address, `announceTx` and a token `transferTx`. `parseAnnouncedAsset(metadata)` and the new optional `asset` field on parsed announcements and scan results give `{ kind: "ETH" | "ERC20", token, amount }`; selectors 0xa9059cbb and 0x23b872dd are read as ERC-20. `token` and `amount` keep their old ETH-only meaning, so existing callers see no change. Found while preparing the CCIP Arbitrum Sepolia to Ethereum Sepolia USDC detection check: 0.5.2 detected the payment but returned `token: null, amount: null`.
