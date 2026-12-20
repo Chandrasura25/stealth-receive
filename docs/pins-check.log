@@ -20,5 +20,5 @@ ok   length/TRACKING_KEY_LENGTH: 96
 ok   dep/@noble/curves: range=^1.9.7 lock=1.9.7 integrity=true
 ok   dep/@noble/hashes: range=^1.8.0 lock=1.8.0 integrity=true
 ok   dep/@noble/post-quantum: range=^0.5.4 lock=0.5.4 integrity=true
-ok   overview-test-coverage: 36 test files indexed (missing: 0)
+ok   overview-test-coverage: 39 test files indexed (missing: 0)
 verify-pins: OK (19/19 checks passed)

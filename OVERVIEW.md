@@ -50,10 +50,13 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/receiver-sdk.test.ts` | Receiver SDK | High-level receiver facade |
 | `test/pq/receiver.test.ts` | Key-holding receiver handle | `createReceiver`, `close()` zeroization, scan benchmark |
 | `test/pq/retired-suite.test.ts` | Retired suites | Rejection of retired/downgraded suite IDs |
+| `test/pq/schemeid-normalize.test.ts` | Scheme ID normalization | Rejects non-uint256 scheme IDs with skip instead of throw |
 | `test/pq/scanner.test.ts` | Announcement scanner | Batch scanning, view-tag rejection, false-positive handling |
 | `test/pq/sdk.test.ts` | PQ SDK entrypoint | Public `/pq` exports and integration |
+| `test/pq/sender-parity.test.ts` | Sender parity | Reports schemeId and draws 32-byte esk strictly in (0, n) |
 | `test/pq/sender.test.ts` | Sender API | Recipient lookup, encapsulation, announcement calldata |
 | `test/pq/verifier-160.test.ts` | 160-bit PQ defaults | SLH-DSA-SHA2-192s default local verifier checks |
 | `test/pq/verifier-pin.test.ts` | Verifier pinning | Address + codehash + parameter-set pin enforcement |
 | `test/pq/verifier.test.ts` | PQ verifier abstraction | ML-DSA-44 and SLH-DSA-SHA2-128s local verification |
 | `test/pq/wallet-kit.test.ts` | Wallet kit | High-level wallet sync, storage, and sweep preparation |
+| `test/pq/zero-stealth-key.test.ts` | Zero stealth key guard | Refuses stealth_sk = 0 in key derivation as with point at infinity |
