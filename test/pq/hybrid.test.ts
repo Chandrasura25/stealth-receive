@@ -1,3 +1,4 @@
+import { encodeRegisterKeys } from '../../src/pq/contracts.js';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { describe, expect, it } from 'vitest';
@@ -419,7 +420,30 @@ describe('migrateToHybrid: one call for an existing scheme 1 user', () => {
     expect(m.notes[0]).toContain('No scheme 1 entry');
   });
 
-  it('commitments mode and random keys (seed to back up)', async () => {
+  it('commitments mode rotating off an existing ERC-6538 scheme 3 entry clears ERC-6538 first (Surprise R10)', async () => {
+    const c = chain();
+    const oldPq = generatePqKeys({ master: `0x${'0e'.repeat(32)}` });
+
+    c.register(ACCOUNT, 3, oldPq.metaAddress);
+    const m = await migrateToHybrid(c.provider, {
+      registrant: ACCOUNT,
+      signature: SIG,
+      commitmentsRegistry: COMMITMENTS_SEPOLIA,
+    });
+
+    expect(m.status).toBe('replaces-existing');
+    // Must clear the old ERC-6538 scheme-3 entry before committing the new key,
+    // otherwise resolveRecipient returns the stale full ERC-6538 entry forever.
+    expect(m.txs.map((t) => [t.schemeId, t.kind])).toEqual([
+      [3, 'registerKeys'],
+      [3, 'commitKeys'],
+    ]);
+    // Clearing tx encodes registerKeys(3, 0x)
+    expect(m.txs[0]!.data).toBe(encodeRegisterKeys(new Uint8Array(0), 3));
+    expect(m.txs[1]!.to.toLowerCase()).toBe(COMMITMENTS_SEPOLIA.toLowerCase());
+  });
+
+    it('commitments mode and random keys (seed to back up)', async () => {
     const c = chain();
     const m = await migrateToHybrid(c.provider, { registrant: ACCOUNT, commitmentsRegistry: COMMITMENTS_SEPOLIA });
 
