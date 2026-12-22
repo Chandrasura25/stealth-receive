@@ -42,6 +42,7 @@ export {
   type ParsedAnnouncement,
   type RpcLog,
   type ScannedPayment,
+  type ObservedAnnouncement,
 } from "./scan.js";
 export {
   SEL_ANNOUNCE,

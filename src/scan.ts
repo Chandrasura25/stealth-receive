@@ -145,21 +145,54 @@ export function parseAnnouncementLog(log: RpcLog): ParsedAnnouncement | null {
   }
 }
 
-export type ScannedPayment = ParsedAnnouncement & { stealthPrivateKey: string; stealthAddress: string };
+/** One announcement seen for a stealth address: everything a log can say about the payment besides the keys. */
+export type ObservedAnnouncement = Pick<
+  ParsedAnnouncement,
+  "caller" | "metadata" | "viewTag" | "token" | "amount" | "asset" | "blockNumber" | "txHash" | "logIndex"
+>;
+
+export type ScannedPayment = ParsedAnnouncement & {
+  stealthPrivateKey: string;
+  stealthAddress: string;
+  /**
+   * Every distinct (metadata, caller) announcement seen for this stealth address, in input order.
+   * The first one is the one the top-level fields describe.
+   */
+  announcements: ObservedAnnouncement[];
+  /**
+   * True when two announcements for this address carry different metadata, for example a different
+   * token or amount. The Announcer is permissionless, so a copy can be front-run or replayed with
+   * metadata the sender never wrote: read the balance at the stealth address before trusting either.
+   */
+  metadataConflict: boolean;
+};
+
+const observed = (a: ParsedAnnouncement): ObservedAnnouncement => ({
+  caller: a.caller,
+  metadata: a.metadata,
+  viewTag: a.viewTag,
+  token: a.token,
+  amount: a.amount,
+  asset: a.asset,
+  blockNumber: a.blockNumber,
+  txHash: a.txHash,
+  logIndex: a.logIndex,
+});
 
 /**
  * Recipient: filter a list of announcer logs down to payments that belong to these keys.
  * A replayed Announcement (same stealth address announced again in a later transaction) is returned once,
- * from its first matching log.
+ * from its first matching log. Its `announcements` list keeps every distinct (metadata, caller) pair, and
+ * `metadataConflict` is set when the metadata differs (parity with `scanLog` in `/pq`).
  */
 export function scanAnnouncements(
   logsOrAnnouncements: Array<RpcLog | ParsedAnnouncement>,
   keys: Pick<StealthKeys, "pView" | "pSpend" | "PSpend">,
 ): ScannedPayment[] {
-  const out: ScannedPayment[] = [];
   // The Announcer is permissionless, so anyone can re-emit a payment's Announcement, and overlapping
-  // eth_getLogs pages can return one log twice. Report each stealth address once, as the scheme 3 scanners do.
-  const seen = new Set<string>();
+  // eth_getLogs pages can return one log twice. Report each stealth address once, as the scheme 3 scanners do,
+  // but keep a copy whose metadata or caller differs instead of dropping it without a trace.
+  const byAddress = new Map<string, ScannedPayment>();
   for (const item of logsOrAnnouncements || []) {
     const a: ParsedAnnouncement | null =
       item && "ephemeralPublicKey" in item && "schemeId" in item
@@ -182,11 +215,24 @@ export function scanAnnouncements(
     if (r.stealthAddress.toLowerCase() !== a.stealthAddress.toLowerCase()) continue;
     if (r.spendAddress.toLowerCase() !== a.stealthAddress.toLowerCase()) continue;
     const key = a.stealthAddress.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ ...a, stealthPrivateKey: r.spendPrivateKey, stealthAddress: r.stealthAddress });
+    const known = byAddress.get(key);
+    if (!known) {
+      byAddress.set(key, {
+        ...a,
+        stealthPrivateKey: r.spendPrivateKey,
+        stealthAddress: r.stealthAddress,
+        announcements: [observed(a)],
+        metadataConflict: false,
+      });
+      continue;
+    }
+    const md = a.metadata.toLowerCase();
+    const caller = a.caller.toLowerCase();
+    if (known.announcements.some((o) => o.metadata.toLowerCase() === md && o.caller.toLowerCase() === caller)) continue;
+    known.announcements.push(observed(a));
+    if (md !== known.metadata.toLowerCase()) known.metadataConflict = true;
   }
-  return out;
+  return [...byAddress.values()];
 }
 
 /** eth_getLogs params a wallet or agent can send to any public RPC. Zero backend. */

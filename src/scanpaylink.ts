@@ -306,14 +306,25 @@ export async function scanPayLink(
     const logs = res.v as RpcLog[];
     checked += logs.length;
     for (const hit of scanAnnouncements(logs, keys)) {
-      if (state.found.some((f) => f.stealthAddress.toLowerCase() === hit.stealthAddress.toLowerCase())) continue;
-      const { stealthPrivateKey: _secret, ...pub } = hit;
-      void _secret;
-      state.found.push(pub);
+      // Keep each distinct (metadata, caller) announcement, also across pages, so a replay with other
+      // metadata reaches the final scanAnnouncements(state.found) and sets metadataConflict there.
+      for (const obs of hit.announcements) {
+        const pub: ParsedAnnouncement = {
+          schemeId: hit.schemeId,
+          stealthAddress: hit.stealthAddress,
+          ephemeralPublicKey: hit.ephemeralPublicKey,
+          ...obs,
+        };
+        const same = (f: ParsedAnnouncement) =>
+          f.stealthAddress.toLowerCase() === pub.stealthAddress.toLowerCase() &&
+          f.metadata.toLowerCase() === pub.metadata.toLowerCase() &&
+          f.caller.toLowerCase() === pub.caller.toLowerCase();
+        if (!state.found.some(same)) state.found.push(pub);
+      }
     }
     state.lastBlock = g;
     pages += 1;
-    opts.onProgress?.({ from: a, to: g, head, checked, found: state.found.length });
+    opts.onProgress?.({ from: a, to: g, head, checked, found: new Set(state.found.map((f) => f.stealthAddress.toLowerCase())).size });
     a = g + 1;
     if (opts.pauseMs && a <= head && pages < maxPages) await sleep(opts.pauseMs);
   }
