@@ -10,7 +10,7 @@ import {
   payLinkScanStart,
   type PayLinkScanConfig,
 } from "./paylinkscan.js";
-import { scanAnnouncements, type ParsedAnnouncement, type RpcLog, type ScannedPayment } from "./scan.js";
+import { MAX_ANNOUNCEMENTS_PER_ADDRESS, scanAnnouncements, type ParsedAnnouncement, type RpcLog, type ScannedPayment } from "./scan.js";
 
 /**
  * One call that scans a pay link's chain for payments to these keys, the same loop as the live
@@ -281,6 +281,16 @@ export async function scanPayLink(
     if (kept !== undefined) state.pageSize = kept;
   }
 
+  const seenKeys = new Set<string>();
+  const countByAddress = new Map<string, number>();
+  const foundAddresses = new Set<string>();
+  for (const f of state.found) {
+    const addr = f.stealthAddress.toLowerCase();
+    seenKeys.add(`${addr}|${f.metadata.toLowerCase()}|${f.caller.toLowerCase()}`);
+    countByAddress.set(addr, (countByAddress.get(addr) ?? 0) + 1);
+    foundAddresses.add(addr);
+  }
+
   let a = state.lastBlock === null ? state.from : state.lastBlock + 1;
   let pages = 0;
   let checked = 0;
@@ -306,25 +316,29 @@ export async function scanPayLink(
     const logs = res.v as RpcLog[];
     checked += logs.length;
     for (const hit of scanAnnouncements(logs, keys)) {
-      // Keep each distinct (metadata, caller) announcement, also across pages, so a replay with other
-      // metadata reaches the final scanAnnouncements(state.found) and sets metadataConflict there.
+      // Keep each distinct (metadata, caller) announcement across pages (bounded per stealth address)
+      // in O(1) via seenKeys so a replay with other metadata reaches the final scanAnnouncements(state.found)
+      // and sets metadataConflict without allowing unbounded memory or O(n^2) CPU growth under spam.
+      const addr = hit.stealthAddress.toLowerCase();
       for (const obs of hit.announcements) {
-        const pub: ParsedAnnouncement = {
+        const key = `${addr}|${obs.metadata.toLowerCase()}|${obs.caller.toLowerCase()}`;
+        if (seenKeys.has(key)) continue;
+        const count = countByAddress.get(addr) ?? 0;
+        if (count >= MAX_ANNOUNCEMENTS_PER_ADDRESS) continue;
+        seenKeys.add(key);
+        countByAddress.set(addr, count + 1);
+        foundAddresses.add(addr);
+        state.found.push({
           schemeId: hit.schemeId,
           stealthAddress: hit.stealthAddress,
           ephemeralPublicKey: hit.ephemeralPublicKey,
           ...obs,
-        };
-        const same = (f: ParsedAnnouncement) =>
-          f.stealthAddress.toLowerCase() === pub.stealthAddress.toLowerCase() &&
-          f.metadata.toLowerCase() === pub.metadata.toLowerCase() &&
-          f.caller.toLowerCase() === pub.caller.toLowerCase();
-        if (!state.found.some(same)) state.found.push(pub);
+        });
       }
     }
     state.lastBlock = g;
     pages += 1;
-    opts.onProgress?.({ from: a, to: g, head, checked, found: new Set(state.found.map((f) => f.stealthAddress.toLowerCase())).size });
+    opts.onProgress?.({ from: a, to: g, head, checked, found: foundAddresses.size });
     a = g + 1;
     if (opts.pauseMs && a <= head && pages < maxPages) await sleep(opts.pauseMs);
   }

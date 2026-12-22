@@ -151,18 +151,33 @@ export type ObservedAnnouncement = Pick<
   "caller" | "metadata" | "viewTag" | "token" | "amount" | "asset" | "blockNumber" | "txHash" | "logIndex"
 >;
 
+/**
+ * Maximum number of distinct (metadata, caller) announcements retained per stealth address
+ * in `ScannedPayment.announcements` and `scanPayLink` cursor state to bound memory under spam.
+ * Conflicting metadata still sets `metadataConflict: true` even after this cap is reached.
+ */
+export const MAX_ANNOUNCEMENTS_PER_ADDRESS = 64;
+
 export type ScannedPayment = ParsedAnnouncement & {
   stealthPrivateKey: string;
   stealthAddress: string;
   /**
-   * Every distinct (metadata, caller) announcement seen for this stealth address, in input order.
-   * The first one is the one the top-level fields describe.
+   * Distinct (metadata, caller) announcements seen for this stealth address, in input order,
+   * capped at `MAX_ANNOUNCEMENTS_PER_ADDRESS` (64) entries per address.
+   *
+   * API semantics: top-level fields (`metadata`, `caller`, `token`, `amount`, `asset`,
+   * `blockNumber`, `txHash`, `logIndex`) always reflect the first matching log in input order,
+   * which may be a front-run or spoofed copy rather than the sender's original transaction.
+   * Callers must inspect `metadataConflict` and `announcements` (and verify the on-chain balance)
+   * before trusting top-level payment metadata.
    */
   announcements: ObservedAnnouncement[];
   /**
    * True when two announcements for this address carry different metadata, for example a different
-   * token or amount. The Announcer is permissionless, so a copy can be front-run or replayed with
-   * metadata the sender never wrote: read the balance at the stealth address before trusting either.
+   * token or amount (even if the conflicting announcement arrives after `MAX_ANNOUNCEMENTS_PER_ADDRESS`
+   * entries have already been stored). The Announcer is permissionless, so a copy can be front-run
+   * or replayed with metadata the sender never wrote: read the balance at the stealth address before
+   * trusting either.
    */
   metadataConflict: boolean;
 };
@@ -181,9 +196,10 @@ const observed = (a: ParsedAnnouncement): ObservedAnnouncement => ({
 
 /**
  * Recipient: filter a list of announcer logs down to payments that belong to these keys.
- * A replayed Announcement (same stealth address announced again in a later transaction) is returned once,
- * from its first matching log. Its `announcements` list keeps every distinct (metadata, caller) pair, and
- * `metadataConflict` is set when the metadata differs (parity with `scanLog` in `/pq`).
+ * A replayed Announcement (same stealth address announced again in a later transaction) is returned once.
+ * Top-level fields reflect the first matching log in input order (which may be a front-run copy), while
+ * `announcements` keeps up to `MAX_ANNOUNCEMENTS_PER_ADDRESS` (64) distinct (metadata, caller) pairs
+ * and `metadataConflict` is set whenever any matching log carries different metadata (parity with `scanLog` in `/pq`).
  */
 export function scanAnnouncements(
   logsOrAnnouncements: Array<RpcLog | ParsedAnnouncement>,
@@ -191,8 +207,9 @@ export function scanAnnouncements(
 ): ScannedPayment[] {
   // The Announcer is permissionless, so anyone can re-emit a payment's Announcement, and overlapping
   // eth_getLogs pages can return one log twice. Report each stealth address once, as the scheme 3 scanners do,
-  // but keep a copy whose metadata or caller differs instead of dropping it without a trace.
+  // but keep distinct (metadata, caller) copies (bounded per address) instead of dropping them without a trace.
   const byAddress = new Map<string, ScannedPayment>();
+  const seenByAddress = new Map<string, Set<string>>();
   for (const item of logsOrAnnouncements || []) {
     const a: ParsedAnnouncement | null =
       item && "ephemeralPublicKey" in item && "schemeId" in item
@@ -215,6 +232,9 @@ export function scanAnnouncements(
     if (r.stealthAddress.toLowerCase() !== a.stealthAddress.toLowerCase()) continue;
     if (r.spendAddress.toLowerCase() !== a.stealthAddress.toLowerCase()) continue;
     const key = a.stealthAddress.toLowerCase();
+    const md = a.metadata.toLowerCase();
+    const caller = a.caller.toLowerCase();
+    const dedupKey = `${md}|${caller}`;
     const known = byAddress.get(key);
     if (!known) {
       byAddress.set(key, {
@@ -224,13 +244,15 @@ export function scanAnnouncements(
         announcements: [observed(a)],
         metadataConflict: false,
       });
+      seenByAddress.set(key, new Set([dedupKey]));
       continue;
     }
-    const md = a.metadata.toLowerCase();
-    const caller = a.caller.toLowerCase();
-    if (known.announcements.some((o) => o.metadata.toLowerCase() === md && o.caller.toLowerCase() === caller)) continue;
-    known.announcements.push(observed(a));
     if (md !== known.metadata.toLowerCase()) known.metadataConflict = true;
+    const seen = seenByAddress.get(key)!;
+    if (seen.has(dedupKey)) continue;
+    if (known.announcements.length >= MAX_ANNOUNCEMENTS_PER_ADDRESS) continue;
+    seen.add(dedupKey);
+    known.announcements.push(observed(a));
   }
   return [...byAddress.values()];
 }

@@ -2,12 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ANNOUNCEMENT_TOPIC,
+  MAX_ANNOUNCEMENTS_PER_ADDRESS,
   SCHEME_ID,
   buildErc20Metadata,
   buildEthMetadata,
   generateStealthKeys,
+  payLinkScanRecipient,
   preparePayment,
   scanAnnouncements,
+  scanPayLink,
 } from "../src/index.ts";
 
 // The Announcer is permissionless: once a payment's announce tx is public, anyone can copy its stealth
@@ -88,4 +91,81 @@ test("a stranger's keys see neither the payment nor the copy", () => {
   const real = log({ metadata: pay.metadata, caller: "11".repeat(20), tx: "0x" + "aa".repeat(32), block: "0x100" });
   const forged = log({ metadata: buildEthMetadata(pay.viewTag, 1n), caller: "22".repeat(20), tx: "0x" + "bb".repeat(32), block: "0x100", index: "0x1" });
   assert.equal(scanAnnouncements([real, forged], stranger).length, 0);
+});
+
+test("per-address announcement cap bounds memory under spam while still flagging late metadata conflicts", () => {
+  const { keys, pay, log } = setup();
+  const logs = [];
+  for (let i = 0; i < MAX_ANNOUNCEMENTS_PER_ADDRESS + 20; i++) {
+    const caller = i.toString(16).padStart(40, "0");
+    logs.push(log({ metadata: pay.metadata, caller, tx: "0x" + i.toString(16).padStart(64, "0"), block: "0x100", index: "0x" + i.toString(16) }));
+  }
+  // A conflicting metadata arrives after the per-address cap is already full.
+  logs.push(
+    log({
+      metadata: buildErc20Metadata(pay.viewTag, USDC, 99_000_000n),
+      caller: "ff".repeat(20),
+      tx: "0x" + "ff".repeat(32),
+      block: "0x101",
+      index: "0x0",
+    }),
+  );
+
+  const hits = scanAnnouncements(logs, keys);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0]!.announcements.length, MAX_ANNOUNCEMENTS_PER_ADDRESS);
+  assert.equal(hits[0]!.metadataConflict, true, "conflict must still be flagged even after cap is reached");
+});
+
+test("scanPayLink deduplicates across pages in O(1) and enforces per-address cap", async () => {
+  const { keys, pay, log } = setup();
+  const page1 = [];
+  for (let i = 0; i < 40; i++) {
+    page1.push(log({ metadata: pay.metadata, caller: i.toString(16).padStart(40, "0"), tx: "0x" + i.toString(16).padStart(64, "0"), block: "0x64", index: "0x" + i.toString(16) }));
+  }
+  const page2 = [
+    // Duplicate of first log from page 1
+    page1[0]!,
+    // Conflicting metadata on page 2
+    log({ metadata: buildErc20Metadata(pay.viewTag, USDC, 25_000_000n), caller: "ee".repeat(20), tx: "0x" + "ee".repeat(32), block: "0x65", index: "0x0" }),
+  ];
+  // Plus enough extra distinct callers to exceed MAX_ANNOUNCEMENTS_PER_ADDRESS
+  for (let i = 40; i < MAX_ANNOUNCEMENTS_PER_ADDRESS + 15; i++) {
+    page2.push(log({ metadata: pay.metadata, caller: i.toString(16).padStart(40, "0"), tx: "0x" + i.toString(16).padStart(64, "0"), block: "0x65", index: "0x" + i.toString(16) }));
+  }
+
+  let getLogsCalls = 0;
+  const mockRpc = {
+    request: async ({ method }: { method: string }) => {
+      if (method === "eth_blockNumber") return "0x65";
+      if (method === "eth_getLogs") {
+        getLogsCalls += 1;
+        return getLogsCalls === 1 ? page1 : page2;
+      }
+      throw new Error(`unexpected method ${method}`);
+    },
+  };
+
+  const progressFound: number[] = [];
+  const res = await scanPayLink("ethereum", keys, mockRpc, {
+    fromBlock: 100,
+    toBlock: 101,
+    cursor: {
+      v: 1,
+      chain: "eth",
+      recipient: payLinkScanRecipient(keys),
+      from: 100,
+      lastBlock: null,
+      found: [],
+      pageSize: 1,
+    },
+    onProgress: (p) => progressFound.push(p.found),
+  });
+
+  assert.equal(getLogsCalls, 2);
+  assert.equal(res.state.found.length, MAX_ANNOUNCEMENTS_PER_ADDRESS);
+  assert.equal(res.payments.length, 1);
+  assert.equal(res.payments[0]!.announcements.length, MAX_ANNOUNCEMENTS_PER_ADDRESS);
+  assert.equal(res.payments[0]!.metadataConflict, true);
+  assert.deepEqual(progressFound, [1, 1]);
 });
